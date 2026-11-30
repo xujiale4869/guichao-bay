@@ -108,12 +108,13 @@ namespace Deepsea {
    int centreStart=vertices.Count,centreCount=0;
    for(int i=0;i<points.Count;i++){var q=points[i];float age=WaterTime-q.born;if(age>1.55f)continue;float strength=Mathf.Clamp01(q.speed/3.5f),width=.20f+age*.14f;
     for(int j=0;j<2;j++){var v=q.p+q.right*(j==0?-width:width);v.y=Height(v)+.016f;vertices.Add(v);uvs.Add(new Vector2(j,q.born*2.8f));colors.Add(new Color(.51f,.75f,.76f,.11f*strength*(1-age/1.55f)));}
-    if(centreCount>0){int k=centreStart+centreCount*2;triangles.AddRange(new[]{k-2,k,k-1,k-1,k,k+1});}centreCount++;
+    if(centreCount>0){int k=centreStart+centreCount*2;triangles.Add(k-2);triangles.Add(k);triangles.Add(k-1);triangles.Add(k-1);triangles.Add(k);triangles.Add(k+1);}centreCount++;
    }
    wakeMesh.Clear();if(vertices.Count>0){wakeMesh.SetVertices(vertices);wakeMesh.SetUVs(0,uvs);wakeMesh.SetColors(colors);wakeMesh.SetTriangles(triangles,0);wakeMesh.RecalculateBounds();}
    wakeRenderer.enabled=!game.InRoom;
   }
   void DrawLeaves(){
+   if(!reviewMode&&SeaCinematicLightingAndAtmosphereV37.AtmospherePresentedV45)return;
    if(oldLeaves==null||!oldLeaves.visible||game.InRoom||leafMesh==null||oldLeaves.targets==null||oldLeaves.targets.Length==0)return;
    float t=oldLeaves.manual?oldLeaves.manualTime:leafTime;
    for(int i=0;i<30;i++){var s=oldLeaves.Evaluate(i,t);float blend=s.floating?1:1-Mathf.SmoothStep(0,.55f,s.p.y-(SeaLifeRuntime.Sea+.026f));

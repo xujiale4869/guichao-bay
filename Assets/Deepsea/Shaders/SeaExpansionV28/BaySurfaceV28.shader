@@ -8,6 +8,11 @@ Shader "Deepsea/BaySurfaceV28" {
   _Cull("Cull",Float)=2
  }
  SubShader { Tags {"RenderPipeline"="UniversalPipeline" "RenderType"="Opaque" "Queue"="Geometry"}
+  HLSLINCLUDE
+  #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+  TEXTURE2D(_BaseMap);SAMPLER(sampler_BaseMap);
+  CBUFFER_START(UnityPerMaterial) half4 _BaseColor;float4 _BaseMap_ST;half _Smoothness;half _Metallic;half _Cutoff;float _Cull; CBUFFER_END
+  ENDHLSL
   Pass { Name "Forward" Tags {"LightMode"="UniversalForward"} Cull [_Cull]
    HLSLPROGRAM
    #pragma vertex vert
@@ -15,7 +20,6 @@ Shader "Deepsea/BaySurfaceV28" {
    #pragma target 3.0
    #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
    #pragma multi_compile_fragment _ _SHADOWS_SOFT
-   #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
    #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
    #include "../HarborLightingV27.hlsl"
    float4 _BayV28Lamps[4],_BayV28LampColors[4];
@@ -23,8 +27,6 @@ Shader "Deepsea/BaySurfaceV28" {
    half3 BayDiffuse(float3 p,half3 n){half3 col=0;for(int i=0;i<4;i++){if(i<_BayV28LampCount)col+=HarborPointV27(p,n,_BayV28Lamps[i],_BayV28LampColors[i].rgb);}return col;}
    struct Attributes {float4 positionOS:POSITION;float3 normalOS:NORMAL;float2 uv:TEXCOORD0;};
    struct Varyings {float4 positionCS:SV_POSITION;float3 normalWS:TEXCOORD0;float3 positionWS:TEXCOORD1;float2 uv:TEXCOORD2;};
-   TEXTURE2D(_BaseMap);SAMPLER(sampler_BaseMap);
-   CBUFFER_START(UnityPerMaterial) half4 _BaseColor;float4 _BaseMap_ST;half _Smoothness;half _Metallic;half _Cutoff; CBUFFER_END
    Varyings vert(Attributes v){Varyings o;o.positionWS=TransformObjectToWorld(v.positionOS.xyz);o.positionCS=TransformWorldToHClip(o.positionWS);o.normalWS=TransformObjectToWorldNormal(v.normalOS);o.uv=TRANSFORM_TEX(v.uv,_BaseMap);return o;}
    half4 frag(Varyings v):SV_Target {
     half3 n=normalize(v.normalWS);Light light=GetMainLight(TransformWorldToShadowCoord(v.positionWS));

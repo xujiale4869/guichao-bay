@@ -7,11 +7,13 @@ Properties {
  _Roughness("Roughness",Float)=.8 _Metallic("Metallic",Float)=0 _Cutoff("Alpha cut",Float)=.35
  _Sway("Sway",Float)=0 _Emission("Emission",Float)=0
  _AtlasCell("Coral atlas cell",Vector)=(0,0,.5,.5)
+ [Enum(UnityEngine.Rendering.CullMode)] _Cull("Cull",Float)=0
 }
-SubShader {Tags{"RenderType"="Opaque" "RenderPipeline"="UniversalPipeline"} Cull Off
+SubShader {Tags{"RenderType"="Opaque" "RenderPipeline"="UniversalPipeline"} Cull [_Cull]
 HLSLINCLUDE
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+#include "SeaSurfaceV24/OptionCHillside.hlsl"
 TEXTURE2D(_BaseMap);SAMPLER(sampler_BaseMap);TEXTURE2D(_BumpMap);SAMPLER(sampler_BumpMap);TEXTURE2D(_MaskMap);SAMPLER(sampler_MaskMap);
 TEXTURE2D(_LandMap);SAMPLER(sampler_LandMap);TEXTURE2D(_SandMap);SAMPLER(sampler_SandMap);TEXTURE2D(_CoverMap);SAMPLER(sampler_CoverMap);TEXTURE2D(_CausticMap);SAMPLER(sampler_CausticMap);
 CBUFFER_START(UnityPerMaterial)
@@ -70,12 +72,31 @@ half4 Frag(V i):SV_Target {
  bool rock = _Mode < .5 || abs(_Mode-8)<.1;
  bool foliage = abs(_Mode-4)<.1;
  float depth=-.22-i.w.y;
+ [branch] if(_ShowcaseClay<.5 && _CoastV40Presentation>.5 && (rock || (_Mode>.5 && _Mode<1.5)) && depth>1.8 && _WorldSpaceCameraPos.y>-.22){
+  half3 fastTex = _Mode>1.5 ? SAMPLE_TEXTURE2D_LOD(_BaseMap,sampler_BaseMap,i.uv,1.0).rgb : SAMPLE_TEXTURE2D_LOD(_BaseMap,sampler_BaseMap,i.w.xz*_Scale,1.0).rgb;
+  half3 fastAlbedo = fastTex * _BaseColor.rgb * half3(.92,.97,.96);
+  Light fastSun = GetMainLight();
+  half3 fastLit = fastAlbedo * (half3(.16,.25,.34) + fastSun.color * (saturate(dot(geom,fastSun.direction)) * .88));
+  fastLit += fastAlbedo * half3(.12,.17,.18) * exp(-depth*.10);
+  return half4(fastLit,1);
+ }
  float air=smoothstep(-.85,.28,-depth);
  float refinement = _ShowcaseClay<.5 && (rock || foliage) ? _CoastAtmosphereV37.w*air : 0;
+ float foliageRelief = foliage && _ShowcaseClay<.5 ? max(refinement, _CoastV40Presentation*air) : 0;
  float stoneRelief = rock && _ShowcaseClay<.5 ? _CoastV40Presentation*smoothstep(-.5,.18,i.w.y) : 0;
  half4 tex=Base(i,weight);
  if(rock) tex.rgb=lerp(tex.rgb,lerp(half3(.43,.38,.30),tex.rgb,.68),stoneRelief);
- half3 albedo=tex.rgb*_BaseColor.rgb;if(abs(_Mode-4)<.1)albedo*=i.c.rgb;float rough=_Roughness,ao=1;
+ half3 albedo=tex.rgb*_BaseColor.rgb;
+ if(abs(_Mode-4)<.1){
+  if(_BaseColor.g>_BaseColor.r*1.12){
+   half leafLum=max(tex.r,max(tex.g,tex.b));
+   half vertLum=max(i.c.r,max(i.c.g,i.c.b));
+   albedo=(.30+.70*leafLum)*(.68+.32*vertLum)*_BaseColor.rgb;
+  }else{
+   albedo*=i.c.rgb;
+  }
+ }
+ float rough=_Roughness,ao=1;
  float2 uv=i.uv;if(_Mode<1.5)uv=(weight.x>weight.y&&weight.x>weight.z?i.w.zy:weight.y>weight.z?i.w.xz:i.w.xy)*_Scale;
  // 提高 ARM 贴图的最低 AO 下限 (从 .65 提至 .86)，彻底消除红枫下大礁石与前景礁石的死黑裂缝条带！
  if(_UseMask>.5){half3 arm=SAMPLE_TEXTURE2D(_MaskMap,sampler_MaskMap,uv).rgb;ao=lerp(lerp(lerp(.65,.86,refinement),.80,stoneRelief),1,arm.r);rough=lerp(arm.g,.76,stoneRelief*.55);}
@@ -95,7 +116,7 @@ half4 Frag(V i):SV_Target {
  if(_Mode>.5&&_Mode<1.5){
   float patch=.5+.22*sin(i.w.x*.37+sin(i.w.z*.24)*2)+.18*sin(i.w.z*.54-i.w.x*.21);
   float land=smoothstep(.1,.8,i.w.y),moss=smoothstep(.42,.88,geom.y)*land*smoothstep(.30,.72,patch);
-  half3 cover=SAMPLE_TEXTURE2D(_CoverMap,sampler_CoverMap,i.w.xz*.31).rgb;cover=lerp(dot(cover,half3(.299,.587,.114)).xxx,cover,.25)*half3(.32,.42,.21);
+  half3 cover=SAMPLE_TEXTURE2D(_CoverMap,sampler_CoverMap,i.w.xz*.31).rgb;cover=lerp(dot(cover,half3(.299,.587,.114)).xxx,cover,.28)*half3(.22,.48,.14);
   albedo=lerp(albedo,cover,moss*.65);
   if(_Mode>.5){float sand=smoothstep(.50,.91,geom.y)*(1-smoothstep(-8,-4,i.w.y)*0);sand*=1-saturate(i.c.r);
    half3 grit=SAMPLE_TEXTURE2D(_SandMap,sampler_SandMap,i.w.xz*.17).rgb;grit=lerp(half3(.57,.58,.47),grit,.6)*half3(.92,.92,.80);albedo=lerp(albedo,grit,sand);
@@ -109,16 +130,16 @@ half4 Frag(V i):SV_Target {
    albedo=lerp(greyStone.xxx,albedo,lerp(.38,.45,refinement));
    originalAlbedo=albedo;
   }
-  // 将过暗的岩石底色整体托底提亮，消除死黑水平裂缝
-  albedo = max(albedo, half3(.24, .25, .27));
+  // 将过暗的岩石底色整体托底提亮，注入暖阳米金受光与天青暗部层次
+  albedo = max(albedo, half3(.25, .26, .28));
   float strata = sin(i.w.y * 3.6 + sin(i.w.x * .45 + i.w.z * .38) * 1.5);
-  float warmTop = smoothstep(.35, .88, geom.y) * smoothstep(-.1, 4.2, i.w.y);
-  albedo *= lerp(half3(.92, .95, .98), half3(1.08, 1.02, .92), saturate(strata * .5 + .5));
-  albedo = lerp(albedo, albedo * half3(1.12, 1.03, .88), warmTop * .35);
+  float warmTop = smoothstep(.32, .86, geom.y) * smoothstep(-.1, 4.2, i.w.y);
+  albedo *= lerp(half3(.91, .95, .99), half3(1.10, 1.03, .90), saturate(strata * .5 + .5));
+  albedo = lerp(albedo, albedo * half3(1.15, 1.05, .86), warmTop * .42);
 
   float patch=.5+.24*sin(i.w.x*.83+sin(i.w.z*.61)*2)+.2*sin(i.w.z*1.37+i.w.x*.53);
   float moss=smoothstep(.58,.9,geom.y)*smoothstep(.45,.74,patch)*smoothstep(.2,1.3,i.w.y);
-  albedo=lerp(albedo,albedo*half3(.56,.70,.36),moss*.48);
+  albedo=lerp(albedo,albedo*half3(.44,.70,.30),moss*.46);
   if(abs(_Mode-8)<.1) originalAlbedo=lerp(originalAlbedo,originalAlbedo*half3(.55,.68,.34),moss*.52);
   albedo=lerp(originalAlbedo,albedo,refinement);
   // Lift the dark values of the scanned stone while retaining its lighter grain and lichen.
@@ -126,13 +147,20 @@ half4 Frag(V i):SV_Target {
   albedo=lerp(albedo,max(albedo,half3(.33,.30,.25)),lift*.48);
  }
 
- if(foliage && refinement>0){
-  float crownGrad = saturate(geom.y * .55 + .45) * smoothstep(1.2, 5.8, i.w.y);
-  float clusterNoise = .5 + .5 * sin(i.w.x * 1.3 + cos(i.w.z * 1.2) * 1.7 + i.w.y * .8);
-  half3 deepCrimsonShadow = albedo * half3(.78, .68, .88);
-  half3 sunlitAmberGold   = lerp(albedo * half3(1.22, 1.08, .76), half3(1.0, .68, .28), .32);
-  half3 crownColor = lerp(deepCrimsonShadow, sunlitAmberGold, saturate(crownGrad * .65 + clusterNoise * .35));
-  albedo = lerp(albedo,crownColor,refinement);
+ if(foliage && foliageRelief>0){
+  float crownGrad = saturate(geom.y * .56 + .44) * smoothstep(0.8, 5.4, i.w.y);
+  float clusterNoise = .5 + .5 * sin(i.w.x * 1.15 + cos(i.w.z * 1.08) * 1.5 + i.w.y * .72);
+  half3 crownColor;
+  if(_BaseColor.g>_BaseColor.r*1.12){
+   half3 coolForestShadow = albedo * half3(.42, .64, .68) + half3(.012, .034, .036);
+   half3 warmSummerGold   = lerp(albedo * half3(1.26, 1.22, .76), half3(.52, .80, .23), .28);
+   crownColor = lerp(coolForestShadow, warmSummerGold, smoothstep(.14, .86, crownGrad * .74 + clusterNoise * .26));
+  }else{
+   half3 deepCrimsonShadow = albedo * half3(.80, .68, .86);
+   half3 sunlitAmberGold   = lerp(albedo * half3(1.24, 1.08, .76), half3(1.0, .62, .26), .30);
+   crownColor = lerp(deepCrimsonShadow, sunlitAmberGold, smoothstep(.12, .88, crownGrad * .72 + clusterNoise * .28));
+  }
+  albedo = lerp(albedo,crownColor,foliageRelief);
  }
 
  if(abs(_Mode-3)<.1){float grain=.78+.22*sin(i.w.y*8+sin(i.w.x*12)*1.2);albedo*=grain;}
@@ -142,7 +170,8 @@ half4 Frag(V i):SV_Target {
  if(abs(_Mode-1)<.1){float lm=smoothstep(.04,.50,i.w.y);half3 mineral=SAMPLE_TEXTURE2D(_LandMap,sampler_LandMap,i.w.xz*.38).rgb*half3(.78,.75,.68);albedo=lerp(albedo,mineral,lm*.90);}
  if(_ShowcaseClay>.5){albedo=half3(.52,.52,.52);n=geom;rough=.95;}
 
- half3 skyFloor=lerp(half3(.075,.11,.13),half3(.24,.36,.48),refinement);
+ bool summerLeaf = foliage && _BaseColor.g>_BaseColor.r*1.12;
+ half3 skyFloor=summerLeaf ? half3(.13,.21,.26) : lerp(half3(.075,.11,.13),half3(.24,.36,.48),max(refinement,foliageRelief));
  SurfaceData s=(SurfaceData)0;s.albedo=albedo;s.metallic=_Metallic;s.specular=half3(.04,.04,.04);s.smoothness=1-rough;s.normalTS=half3(0,0,1);s.occlusion=ao;s.alpha=1;s.emission=albedo*_Emission;
  InputData input=(InputData)0;input.positionWS=i.w;input.normalWS=n;input.viewDirectionWS=GetWorldSpaceNormalizeViewDir(i.w);input.shadowCoord=TransformWorldToShadowCoord(i.w);
  input.bakedGI=max(skyFloor,SampleSH(n));
@@ -151,10 +180,12 @@ half4 Frag(V i):SV_Target {
  c=lerp(c,max(c,albedo*half3(.35,.39,.43)),stoneRelief);
 
  Light sun=GetMainLight(input.shadowCoord);
+ if(abs(_Mode-4)<.1 && _ShowcaseClay<.5 && (_BaseColor.g>_BaseColor.r*1.12 || albedo.g>albedo.r*1.18))
+  c=OptionCHillsideFoliage(c,i.w,geom,lerp(.66h,1,sun.shadowAttenuation),saturate(max(albedo.r,albedo.g)*2.3),sun);
  if(abs(_Mode-4)<.1){
   float back=saturate(dot(-n,sun.direction));
   float rimLeaf=pow(1.0-saturate(dot(n,input.viewDirectionWS)),2.4)*saturate(sun.direction.y+.3);
-  c+=albedo*sun.color*lerp(.22*pow(back,.7),.40*pow(back,.62)+.28*rimLeaf,refinement);
+  c+=albedo*sun.color*lerp(.22*pow(back,.7),.40*pow(back,.62)+.28*rimLeaf,foliageRelief);
  }
  if(depth>.12&&depth<12&&geom.y>.15){float2 cuv=i.w.xz*.11+.04*float2(sin(i.w.z*.6+_Time.y*.3),cos(i.w.x*.5-_Time.y*.23));float ca=SAMPLE_TEXTURE2D(_CausticMap,sampler_CausticMap,cuv+float2(_Time.y*.002,0)).r;c+=half3(.20,.29,.27)*ca*exp(-depth*.19)*saturate(geom.y)*sun.shadowAttenuation;}
  if(depth>0)c+=albedo*half3(.12,.17,.18)*exp(-depth*.10);

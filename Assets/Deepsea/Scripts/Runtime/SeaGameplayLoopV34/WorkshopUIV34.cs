@@ -5,7 +5,7 @@ using UnityEngine.UI;
 namespace Deepsea {
  public sealed partial class SeaSeamlessWorldAndNauticalUIV29 {
   RectTransform workshopModalV34;
-  TextMeshProUGUI watchLabelV34;
+  TextMeshProUGUI watchLabelV34;int lastWatchLabelV34=-1;
   void BuildGameplayUIV34(){
    var parent=nauticalCanvas.transform;
    var clock=Surface(parent,"V34 Time",new Vector2(1,1),new Vector2(1,1),new Vector2(-28,-82),
@@ -15,8 +15,12 @@ namespace Deepsea {
   }
   void RefreshGameplayUIV34(bool modal,bool planning){
    if(watchLabelV34==null)return;
-   watchLabelV34.transform.parent.gameObject.SetActive(!modal&&!planning&&!game.InRoom);
-   watchLabelV34.text="T  "+SeaBayGameplayLoopV34.Watches[game.save.gameplayV34.watch];
+   bool show=!modal&&!planning&&!game.InRoom;
+   if(watchLabelV34.transform.parent.gameObject.activeSelf!=show)watchLabelV34.transform.parent.gameObject.SetActive(show);
+   int watch=game.save.gameplayV34.watch;
+   if(watch==lastWatchLabelV34)return;
+   lastWatchLabelV34=watch;
+   watchLabelV34.text="T  "+SeaBayGameplayLoopV34.Watches[watch];
   }
   internal void ShowWorkshopV34(){
    if(workshopModalV34!=null){workshopModalV34.gameObject.SetActive(false);Destroy(workshopModalV34.gameObject);}

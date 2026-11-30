@@ -14,6 +14,7 @@ Shader "Deepsea/UnderwaterReefVibrantV27" {
   _RimIntensity("Coral rim contrast",Range(0,3))=0
   _EdgeGlowBoost("Coral growth highlight",Range(0,2))=0
   [HideInInspector] _TableGrowthProfile("Highlight table cap sides",Float)=0
+  [HideInInspector] _UseUv1Tint("Use UV1 base tint",Float)=0
  }
  SubShader {
   Tags {"RenderType"="Opaque" "RenderPipeline"="UniversalPipeline"}
@@ -25,21 +26,26 @@ Shader "Deepsea/UnderwaterReefVibrantV27" {
   half4 _BaseColor;
   float _PaletteBand,_SwayAmplitude,_SwayFrequency,_CoralVibrancy,_SubsurfaceGlow,_CausticsStrength,_IsKelp;
   half4 _RimColor;
-  float _RimPower, _RimIntensity, _EdgeGlowBoost, _TableGrowthProfile;
+  float _RimPower, _RimIntensity, _EdgeGlowBoost, _TableGrowthProfile, _UseUv1Tint;
   CBUFFER_END
   TEXTURE2D(_PaletteMap);SAMPLER(sampler_PaletteMap);
   float4 _CoastBoat;float _HarborV27Time;
-  struct Attributes {float4 p:POSITION;float3 n:NORMAL;float2 uv:TEXCOORD0;float4 color:COLOR;UNITY_VERTEX_INPUT_INSTANCE_ID};
-  struct Varyings {float4 p:SV_POSITION;float3 world:TEXCOORD0;float3 n:TEXCOORD1;float height:TEXCOORD2;float4 color:COLOR;UNITY_VERTEX_INPUT_INSTANCE_ID};
+  struct Attributes {float4 p:POSITION;float3 n:NORMAL;float2 uv:TEXCOORD0;float4 uv1:TEXCOORD1;float4 color:COLOR;UNITY_VERTEX_INPUT_INSTANCE_ID};
+  struct Varyings {float4 p:SV_POSITION;float3 world:TEXCOORD0;float3 n:TEXCOORD1;float height:TEXCOORD2;half3 tint:TEXCOORD3;float4 color:COLOR;UNITY_VERTEX_INPUT_INSTANCE_ID};
   Varyings Vert(Attributes a){
    Varyings o;UNITY_SETUP_INSTANCE_ID(a);UNITY_TRANSFER_INSTANCE_ID(a,o);
    float3 w=TransformObjectToWorld(a.p.xyz);float h=saturate(_IsKelp>.5?a.color.a:a.uv.y);
-   float weight=_IsKelp>.5?h*h:h*.28;float t=_HarborV27Time*_SwayFrequency;
-   w.x+=sin(t+w.x*.45+w.z*.38)*_SwayAmplitude*weight;
-   w.z+=cos(t*.78-w.z*.52+w.x*.29)*_SwayAmplitude*.65*weight;
-   float2 away=w.xz-_CoastBoat.xy;float push=saturate(1-length(away)/3.8)*saturate(_CoastBoat.w);
-   w.xz+=normalize(away+float2(.001,.001))*(push*.28*weight);
-   o.world=w;o.p=TransformWorldToHClip(w);o.n=TransformObjectToWorldNormal(a.n);o.height=h;o.color=a.color;return o;
+   float3 camDelta=_WorldSpaceCameraPos-w;
+   float camDistSq=dot(camDelta,camDelta);
+   [branch] if(camDistSq<52.0*52.0){
+    float fade=1.0-smoothstep(36.0*36.0,52.0*52.0,camDistSq);
+    float weight=(_IsKelp>.5?h*h:h*.28)*fade;float t=_HarborV27Time*_SwayFrequency;
+    w.x+=sin(t+w.x*.45+w.z*.38)*_SwayAmplitude*weight;
+    w.z+=cos(t*.78-w.z*.52+w.x*.29)*_SwayAmplitude*.65*weight;
+    float2 away=w.xz-_CoastBoat.xy;float push=saturate(1-length(away)/3.8)*saturate(_CoastBoat.w);
+    w.xz+=normalize(away+float2(.001,.001))*(push*.28*weight);
+   }
+   o.world=w;o.p=TransformWorldToHClip(w);o.n=TransformObjectToWorldNormal(a.n);o.height=h;o.tint=a.uv1.xyz;o.color=a.color;return o;
   }
   ENDHLSL
   Pass {
@@ -52,19 +58,31 @@ Shader "Deepsea/UnderwaterReefVibrantV27" {
    #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
    #pragma multi_compile_fragment _ _SHADOWS_SOFT
    half4 Frag(Varyings i,half face:VFACE):SV_Target {
-    UNITY_SETUP_INSTANCE_ID(i);Light sun=GetMainLight(TransformWorldToShadowCoord(i.world));
+    UNITY_SETUP_INSTANCE_ID(i);
+    float3 camOff=_WorldSpaceCameraPos-i.world;
+    float distSq=dot(camOff,camOff);
+    Light sun=GetMainLight();
+    [branch] if(distSq<36.0*36.0){
+     Light shadowedSun=GetMainLight(TransformWorldToShadowCoord(i.world));
+     sun.shadowAttenuation=lerp(shadowedSun.shadowAttenuation,1.0,smoothstep(26.0*26.0,36.0*36.0,distSq));
+    }
     half3 n=normalize(i.n)*(face>=0?1:-1);half3 baseCol;
     if(_IsKelp>.5)baseCol=lerp(half3(.08,.24,.12),half3(.30,.62,.25),smoothstep(.08,.92,i.height));
     else {half3 palette=SAMPLE_TEXTURE2D(_PaletteMap,sampler_PaletteMap,float2((_PaletteBand+.5)*.25,saturate(i.height*.85+.08))).rgb;baseCol=lerp(i.color.rgb,palette,saturate(_CoralVibrancy));}
-    baseCol*=_BaseColor.rgb;
-    float detail=1-smoothstep(100,150,distance(_WorldSpaceCameraPos,i.world));
-    float pores=.96+.04*sin(i.world.y*36+sin(i.world.x*22)*1.3)*cos(i.world.z*32)*detail;
-    half ndotl=saturate(dot(n,sun.direction))*.58+.42;half3 ambient=max(SampleSH(n),half3(.12,.18,.20));
+    baseCol*=_UseUv1Tint>.5?i.tint:_BaseColor.rgb;
+    float detail=1-smoothstep(58.0*58.0,86.0*86.0,distSq);
+    float pores=.96;
+    float caustics=0;
+    [branch] if(detail>0 && i.world.y > -6.5){
+     pores+=.04*sin(i.world.y*36+sin(i.world.x*22)*1.3)*cos(i.world.z*32)*detail;
+     float2 cuv=i.world.xz*.42+float2(_HarborV27Time*.08,-_HarborV27Time*.06);
+     float cw=saturate(sin(cuv.x*6.283+cos(cuv.y*6.283))*cos(cuv.y*6.283-sin(cuv.x*6.283)));
+     caustics=pow(cw,3)*_CausticsStrength*saturate(1-abs(i.world.y)/6.5)*detail;
+    }
+    half ndotl=saturate(dot(n,sun.direction))*.58+.42;
+    half3 ambient = lerp(max(SampleSH(n),half3(.12,.18,.20)),half3(.14,.20,.23),smoothstep(52.0*52.0,70.0*70.0,distSq));
     half tip=pow(max(i.height,.0001),1.6)*_SubsurfaceGlow*saturate(sun.direction.y+.5);
     half3 sss=_IsKelp>.5?half3(.32,.58,.20):baseCol*1.12;
-    float2 cuv=i.world.xz*.42+float2(_HarborV27Time*.08,-_HarborV27Time*.06);
-    float cw=saturate(sin(cuv.x*6.283+cos(cuv.y*6.283))*cos(cuv.y*6.283-sin(cuv.x*6.283)));
-    float caustics=pow(cw,3)*_CausticsStrength*saturate(1-abs(i.world.y)/6.5)*detail;
     half3 color=baseCol*pores*(sun.color*ndotl*lerp(.45,1,sun.shadowAttenuation)+ambient);
     color+=sss*tip*.30+half3(.25,.60,.55)*caustics;
     // Only materials that opt in receive silhouette lighting.

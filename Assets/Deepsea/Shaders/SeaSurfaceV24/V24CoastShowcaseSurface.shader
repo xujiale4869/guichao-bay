@@ -8,11 +8,13 @@ Shader "Deepsea/V24CoastShowcaseSurface" {
     _Sway("Sway",Float)=0 _Emission("Emission",Float)=0
     _CoastV40PlantTint("Plant vertex tint",Float)=0
     _AtlasCell("Coral atlas cell",Vector)=(0,0,.5,.5)
+    [Enum(UnityEngine.Rendering.CullMode)] _Cull("Cull",Float)=0
   }
-  SubShader {Tags{"RenderType"="Opaque" "RenderPipeline"="UniversalPipeline"} Cull Off
+  SubShader {Tags{"RenderType"="Opaque" "RenderPipeline"="UniversalPipeline"} Cull [_Cull]
     HLSLINCLUDE
     #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
     #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+    #include "OptionCHillside.hlsl"
     TEXTURE2D(_BaseMap);SAMPLER(sampler_BaseMap);TEXTURE2D(_BumpMap);SAMPLER(sampler_BumpMap);TEXTURE2D(_MaskMap);SAMPLER(sampler_MaskMap);
     TEXTURE2D(_SandMap);SAMPLER(sampler_SandMap);TEXTURE2D(_CoverMap);SAMPLER(sampler_CoverMap);TEXTURE2D(_CausticMap);SAMPLER(sampler_CausticMap);
     float _OceanV24UnderLOD;
@@ -25,8 +27,8 @@ Shader "Deepsea/V24CoastShowcaseSurface" {
     half4 _CoastMistV37;
     struct A{float4 p:POSITION;float3 n:NORMAL;float4 t:TANGENT;float2 uv:TEXCOORD0;half4 c:COLOR;UNITY_VERTEX_INPUT_INSTANCE_ID};
     struct V{float4 p:SV_POSITION;float3 w:TEXCOORD0;float3 n:TEXCOORD1;float4 t:TEXCOORD2;float2 uv:TEXCOORD3;half4 c:COLOR;UNITY_VERTEX_INPUT_INSTANCE_ID};
-    static const half3 MeadowRoot = half3(.058,.165,.095);
-    static const half3 ForestLitter = half3(.070,.140,.090);
+    static const half3 MeadowRoot = half3(.089,.226,.060);
+    static const half3 ForestLitter = half3(.030,.111,.035);
 
     half3 MeadowLight(float3 n, Light sun){
       half3 daylight=lerp(half3(.98,.94,.84),min(sun.color,1.45),.56);
@@ -37,6 +39,14 @@ Shader "Deepsea/V24CoastShowcaseSurface" {
       float along=TransformWorldToView(_CoastAtmosphereV37.xyz).z-TransformWorldToView(world).z;
       float fog=smoothstep(24,86,along)*_CoastMistV37.a*.60*step(.01,_CoastAtmosphereV37.w);
       return lerp(color,_CoastMistV37.rgb,fog);
+    }
+
+    half3 CoastMeadowColor(half3 albedo, half3 normal, float3 world, Light sun){
+      half3 original=albedo*MeadowLight(normal,sun);
+      half4 pigments=OptionCHillsideSample(world.xz);
+      [branch] if(pigments.a>.001h)
+        original=lerp(original,OptionCHillsideGrass(pigments,normal,world.xz,0,sun),pigments.a);
+      return MeadowMist(original,world);
     }
 
     V Vert(A a){
@@ -69,6 +79,11 @@ Shader "Deepsea/V24CoastShowcaseSurface" {
       o.n=TransformObjectToWorldNormal(a.n);
       o.t=float4(TransformObjectToWorldDir(a.t.xyz),a.t.w*GetOddNegativeScale());
       o.c=a.c;
+      // Low coverage shore vertices share the same world-space modulation as the grass shells.
+      [branch] if(abs(_Mode-1)<.1 && _CoastV40Presentation>.5 && _ShowcaseClay<.5 && a.c.r>0 && a.c.r<.78){
+        float shoreOrganic=.14*sin(o.w.x*.62+1.35*cos(o.w.z*.54))+.09*cos(o.w.z*.95-o.w.x*.48);
+        o.c.r=saturate(a.c.r+shoreOrganic*smoothstep(.03,.22,a.c.r)*(1-smoothstep(.42,.78,a.c.r)));
+      }
       return o;
     }
     half4 Base(V i,float3 weight,float3 uv,float3 dx,float3 dy){
@@ -88,7 +103,8 @@ Shader "Deepsea/V24CoastShowcaseSurface" {
         half3 grit=lerp(half3(.57,.58,.47),sandSample,.6)*half3(.92,.92,.80);
         albedo=lerp(albedo,grit,sand);
       }
-      half3 ambient=max(lerp(half3(.075,.11,.13),half3(.16,.25,.34),saturate(_CoastAtmosphereV37.w)),SampleSH(n));
+      half3 floorAmb = lerp(half3(.075,.11,.13),half3(.17,.26,.34),saturate(_CoastAtmosphereV37.w));
+      half3 ambient = depth > 1.8 ? floorAmb : max(floorAmb, SampleSH(n));
       half3 c=albedo*(ambient+sun.color*saturate(dot(n,sun.direction))*.96*sun.shadowAttenuation);
       c+=albedo*half3(.12,.17,.18)*exp(-depth*.10);
       if(abs(_Mode-5)<.1)c.r*=min(24,exp(depth*1.12));
@@ -115,7 +131,9 @@ Shader "Deepsea/V24CoastShowcaseSurface" {
       float depth=-.22-i.w.y;
       float budget=smoothstep(.25,.85,depth)*_OceanV24UnderLOD*((_Mode<1.5||(_Mode>4.5&&_Mode<7.5))?1:0);
       if(_CoastAtmosphereV37.w>0 && _ShowcaseClay<.5 && _Mode<1.5)
-        budget=max(budget,smoothstep(1.35,2.7,depth));
+        budget=max(budget,smoothstep(0.65,1.35,depth));
+      if(_ShowcaseClay<.5 && _Mode<1.5)
+        budget=max(budget,smoothstep(4.6,8.4,depth));
       budget*=step(-.22,_WorldSpaceCameraPos.y);
       ClipLeaf(i);
       float3 n=normalize(i.n),geom=n,weight=pow(abs(n),4);weight/=max(.001,dot(weight,1));
@@ -131,9 +149,40 @@ Shader "Deepsea/V24CoastShowcaseSurface" {
         inlandAlbedo*=lerp(.87,1.12,grain);
       }
       [branch] if(inlandGround>.999)
-        return half4(MeadowMist(inlandAlbedo*MeadowLight(geom,GetMainLight()),i.w),1);
+        return half4(CoastMeadowColor(inlandAlbedo,geom,i.w,GetMainLight()),1);
       float3 baseUV=i.w*_Scale;
-      half3 baseAlbedo=Base(i,weight,baseUV,ddx(baseUV),ddy(baseUV)).rgb*_BaseColor.rgb;
+      [branch] if(budget>.999 && depth>0.88){
+        float fastSand=_Mode>.5 && _Mode<1.5 ? smoothstep(.50,.91,geom.y)*(1-saturate(i.c.r)) : 0;
+        half3 fastBase=0;
+        if(fastSand<.995){
+          fastBase=(_Mode>1.5 ? SAMPLE_TEXTURE2D_LOD(_BaseMap,sampler_BaseMap,i.uv,1.0).rgb :
+                                SAMPLE_TEXTURE2D_LOD(_BaseMap,sampler_BaseMap,baseUV.xz,1.0).rgb)*_BaseColor.rgb;
+        }
+        half3 fastSandSample = (fastSand>.001 && depth<8.5)
+          ? SAMPLE_TEXTURE2D_LOD(_SandMap,sampler_SandMap,i.w.xz*.17,1.0).rgb
+          : half3(.57,.58,.47);
+        Light fastSun=GetMainLight();
+        [branch] if(depth<2.8 && i.w.x<6.0){
+          Light shSun=GetMainLight(TransformWorldToShadowCoord(i.w));
+          fastSun.shadowAttenuation=lerp(shSun.shadowAttenuation,1.0,smoothstep(1.9,2.8,depth));
+        }
+        return half4(OceanLow(geom,fastBase,fastSandSample,fastSand,depth,fastSun),1);
+      }
+      float3 baseDX=ddx(baseUV),baseDY=ddy(baseUV);
+      [branch] if(budget>.999){
+        float fastSand=_Mode>.5 && _Mode<1.5 ? smoothstep(.50,.91,geom.y)*(1-saturate(i.c.r)) : 0;
+        half3 fastBase=0;
+        if(fastSand<.995){
+          fastBase=(_Mode>1.5 ? SAMPLE_TEXTURE2D(_BaseMap,sampler_BaseMap,i.uv).rgb :
+                                SAMPLE_TEXTURE2D_GRAD(_BaseMap,sampler_BaseMap,baseUV.xz,baseDX.xz,baseDY.xz).rgb)*_BaseColor.rgb;
+        }
+        half3 fastSandSample = fastSand>.001
+          ? SAMPLE_TEXTURE2D(_SandMap,sampler_SandMap,i.w.xz*.17).rgb
+          : half3(.57,.58,.47);
+        Light shSun=GetMainLight(TransformWorldToShadowCoord(i.w));
+        return half4(OceanLow(geom,fastBase,fastSandSample,fastSand,depth,shSun),1);
+      }
+      half3 baseAlbedo=Base(i,weight,baseUV,baseDX,baseDY).rgb*_BaseColor.rgb;
       float sand=_Mode>.5 && _Mode<1.5 ? smoothstep(.50,.91,geom.y)*(1-saturate(i.c.r)) : 0;
       half3 sandSample=0;
       if(_Mode>.5 && _Mode<1.5)
@@ -142,7 +191,12 @@ Shader "Deepsea/V24CoastShowcaseSurface" {
       Light sun=GetMainLight(shadowCoord);
       [branch] if(budget>.999)return half4(OceanLow(geom,baseAlbedo,sandSample,sand,depth,sun),1);
       half3 albedo=baseAlbedo;float rough=_Roughness,ao=1;
-      if(_CoastV40PlantTint>.5) albedo*=i.c.rgb;
+      if(abs(_Mode-4)<.1 && _BaseColor.g>_BaseColor.r*1.12){
+        half4 rawTex=SAMPLE_TEXTURE2D(_BaseMap,sampler_BaseMap,i.uv);
+        half leafLum=max(rawTex.r,max(rawTex.g,rawTex.b));
+        half vertLum=max(i.c.r,max(i.c.g,i.c.b));
+        albedo=(.30+.70*leafLum)*(.68+.32*vertLum)*_BaseColor.rgb;
+      } else if(_CoastV40PlantTint>.5) albedo*=i.c.rgb;
       bool rockV40=_Mode<.5 || abs(_Mode-8)<.1;
       float stoneRelief=rockV40 && _ShowcaseClay<.5 ? _CoastV40Presentation*smoothstep(-.5,.18,i.w.y) : 0;
       albedo=lerp(albedo,lerp(half3(.43,.38,.30),albedo,.68),stoneRelief);
@@ -161,11 +215,11 @@ Shader "Deepsea/V24CoastShowcaseSurface" {
           float slope=smoothstep(.37,.78,geom.y);
           float dryLand=smoothstep(-.42,.08,i.w.y);
           half3 goldenSand=lerp(half3(.53,.43,.30),sandSample,.46)*half3(1,.96,.89);
-          half3 loam=lerp(goldenSand,half3(.34,.44,.26),.62);
-          float ecotone=smoothstep(.04,.36,grassWeight)*(1-smoothstep(.40,.80,grassWeight));
+          half3 loam=lerp(goldenSand,half3(.32,.48,.21),.46);
+          float ecotone=smoothstep(.08,.38,grassWeight)*(1-smoothstep(.42,.82,grassWeight));
           sandV37=slope*(1-grassWeight);
           albedo=lerp(albedo,goldenSand,sandV37*dryLand);
-          albedo=lerp(albedo,loam,ecotone*slope*.78);
+          albedo=lerp(albedo,loam,ecotone*slope*.62);
           // Wet sand continues through the existing sea-floor and tidal reflection path.
           half3 dampSand=lerp(half3(.58,.58,.47),sandSample,.62)*half3(.95,.92,.81);
           albedo=lerp(albedo,dampSand,sandV37*(1-dryLand));
@@ -194,13 +248,13 @@ Shader "Deepsea/V24CoastShowcaseSurface" {
         }
         // 手绘风水平岩层裂隙与冷暖风化色阶 (Painterly Sedimentary Strata)
         float strata = sin(i.w.y * 3.8 + sin(i.w.x * .45 + i.w.z * .38) * 1.6);
-        float warmLichen = smoothstep(.35, .88, geom.y) * smoothstep(.2, 4.5, i.w.y);
-        albedo *= lerp(half3(.90, .93, .97), half3(1.07, 1.01, .92), saturate(strata * .5 + .5));
-        albedo = lerp(albedo, albedo * half3(1.10, 1.02, .88), warmLichen * .32);
+        float warmLichen = smoothstep(.32, .86, geom.y) * smoothstep(.2, 4.5, i.w.y);
+        albedo *= lerp(half3(.91, .94, .98), half3(1.09, 1.03, .90), saturate(strata * .5 + .5));
+        albedo = lerp(albedo, albedo * half3(1.14, 1.04, .86), warmLichen * .38);
 
         float patch=.5+.24*sin(i.w.x*.83+sin(i.w.z*.61)*2)+.2*sin(i.w.z*1.37+i.w.x*.53);
         float moss=smoothstep(.58,.9,geom.y)*smoothstep(.45,.74,patch)*smoothstep(.2,1.3,i.w.y);
-        albedo=lerp(albedo,albedo*half3(.55,.70,.36),moss*.50);
+        albedo=lerp(albedo,albedo*half3(.44,.70,.30),moss*.48);
       }
 
       if(!coastV38 && abs(_Mode-8)<.1){
@@ -218,8 +272,8 @@ Shader "Deepsea/V24CoastShowcaseSurface" {
       if(coastV38 && abs(_Mode-4)<.1){
         float canopyHeightGrad = saturate(geom.y * .55 + .45);
         float leafClusterVar = .5 + .5 * sin(i.w.x * 1.4 + cos(i.w.z * 1.3) * 1.8 + i.w.y * .9);
-        half3 coolCanopyBase = albedo * half3(.82, .92, 1.04);
-        half3 warmCanopyCrown = albedo * half3(1.16, 1.05, .84);
+        half3 coolCanopyBase = _BaseColor.g>_BaseColor.r*1.12 ? (albedo * half3(.54, .78, .86) + half3(.014, .045, .048)) : (albedo * half3(.82, .92, 1.04));
+        half3 warmCanopyCrown = _BaseColor.g>_BaseColor.r*1.12 ? lerp(albedo * half3(1.18, 1.15, .76), half3(.46, .75, .22), .22) : (albedo * half3(1.16, 1.05, .84));
         albedo = lerp(coolCanopyBase, warmCanopyCrown, saturate(canopyHeightGrad * .68 + leafClusterVar * .32));
       }
 
@@ -312,7 +366,7 @@ Shader "Deepsea/V24CoastShowcaseSurface" {
       }
       if(budget>0)c=lerp(c,OceanLow(geom,baseAlbedo,sandSample,sand,depth,sun),budget);
       if(inlandGround>.001)
-        c=lerp(c,MeadowMist(inlandAlbedo*MeadowLight(geom,sun),i.w),inlandGround);
+        c=lerp(c,CoastMeadowColor(inlandAlbedo,geom,i.w,sun),inlandGround);
       return half4(c,1);
     }
     ENDHLSL

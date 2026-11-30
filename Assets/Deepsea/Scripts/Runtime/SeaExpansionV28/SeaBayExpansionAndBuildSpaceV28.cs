@@ -39,6 +39,7 @@ namespace Deepsea {
   MeshFilter waterFilter;Mesh oldWaterMesh;Vector3 oldWaterScale,oldWaterPosition;
   readonly RaycastHit[] hits=new RaycastHit[64];readonly Collider[] overlap=new Collider[64];Collider[] terrainColliders;
   Mesh[] models=new Mesh[4];GameObject[] cursorTemplates=new GameObject[4];
+  SeaLifeNavigationV23 _nav23;Vector3 _lastHoverMouse=new Vector3(-9999,-9999,0),_lastHoverCamPos;float _lastHoverOrtho=-1f;int _lastHoverSel=-1,_lastHoverRot=-1,_lastHoverBuildings=-1;
   bool CanEnter {get{return game!=null&&!game.InRoom&&!game.Paused&&!game.Busy&&!game.WorkshopOpenV34&&game.Panel==0;}}
   [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
   static void Bootstrap(){if(!SceneEnabled||FindObjectOfType<SeaBayExpansionAndBuildSpaceV28>()!=null)return;var rt=FindObjectOfType<SeaLifeRuntime>();if(rt!=null)rt.gameObject.AddComponent<SeaBayExpansionAndBuildSpaceV28>();}
@@ -69,12 +70,13 @@ namespace Deepsea {
    if(!PointerOverPanel()&&hasHover){if(Input.GetMouseButtonDown(0))TryPlaceBuildingAt(hovered,selected,rotation,true);else if(Input.GetMouseButtonDown(1))TryRemoveBuildingAt(hovered,true);}
   }
   void LateUpdate(){if(!Ready)return;RefreshBuildUI();UpdateLampBudget();if(godBuildMode){if(SeaWaterArtUpgradeV26.Active!=null)SeaWaterArtUpgradeV26.Active.showTuningPanel=false;var cam=game.view;float t=1-Mathf.Exp(-8*Time.unscaledDeltaTime);cam.orthographic=true;cam.orthographicSize=Mathf.Lerp(cam.orthographicSize,godOrthoSize,t);cam.transform.rotation=Quaternion.Slerp(cam.transform.rotation,Quaternion.Euler(46,-38,0),t);cam.transform.position=focus-cam.transform.forward*104;}
+   if(_nav23==null)_nav23=game.GetComponent<SeaLifeNavigationV23>();
    float clock=SeaSurfaceV24.Active!=null?SeaSurfaceV24.Active.Clock:0;
-   foreach(var p in buildings){var buoy=p.Value.transform.Find("Float");if(buoy!=null){var wp=buoy.position;wp.y=game.GetComponent<SeaLifeNavigationV23>()!=null?game.GetComponent<SeaLifeNavigationV23>().Height(p.Value.transform.position)+.10f:SeaLifeRuntime.Sea+.10f;buoy.position=wp;buoy.localRotation=Quaternion.Euler(Mathf.Sin(clock*1.7f+p.Key.x)*4,0,Mathf.Cos(clock*1.3f+p.Key.y)*3);}}
+   foreach(var p in buildings){var buoy=p.Value.transform.Find("Float");if(buoy!=null){var wp=buoy.position;wp.y=_nav23!=null?_nav23.Height(p.Value.transform.position)+.10f:SeaLifeRuntime.Sea+.10f;buoy.position=wp;buoy.localRotation=Quaternion.Euler(Mathf.Sin(clock*1.7f+p.Key.x)*4,0,Mathf.Cos(clock*1.3f+p.Key.y)*3);}}
   }
   public void ToggleGodBuildMode(bool enable){
    if(!Ready||enable==godBuildMode)return;if(enable&&!CanEnter){game.Notify("先结束当前操作、关闭窗口，再按 G 规划海湾。");return;}
-   godBuildMode=enable;gridRoot.gameObject.SetActive(enable);cursorRoot.gameObject.SetActive(enable);
+   godBuildMode=enable;gridRoot.gameObject.SetActive(enable);cursorRoot.gameObject.SetActive(enable);_lastHoverOrtho=-1f;
    if(enable){oldKinematic=game.body.isKinematic;if(!oldKinematic){game.body.velocity=Vector3.zero;game.body.angularVelocity=Vector3.zero;}game.body.isKinematic=true;focus=game.ActivePosition;focus.y=SeaLifeRuntime.Sea;
     var h=game.transform.Find("海湾生活 · 统一界面");oldHud=h!=null?h.GetComponent<Canvas>():null;if(oldHud!=null){oldHudEnabled=oldHud.enabled;oldHud.enabled=false;}
     if(SeaWaterArtUpgradeV26.Active!=null)SeaWaterArtUpgradeV26.Active.showTuningPanel=false;
@@ -84,8 +86,12 @@ namespace Deepsea {
   public static Vector3 CellPosition(Vector2Int cell){return new Vector3(GridOrigin.x+cell.x*2,SeaLifeRuntime.Sea,GridOrigin.y+cell.y*2);}
   void Select(int type){selected=Mathf.Clamp(type,0,3);for(int i=0;i<4;i++)cursorTemplates[i].SetActive(i==selected);}
   void UpdateHover(){
-   hasHover=false;hoverValid=false;cursorRoot.gameObject.SetActive(false);if(PointerOverPanel())return;
-   var ray=game.view.ScreenPointToRay(Input.mousePosition);float t;if(!new Plane(Vector3.up,new Vector3(0,SeaLifeRuntime.Sea,0)).Raycast(ray,out t))return;
+   if(PointerOverPanel()){hasHover=false;hoverValid=false;if(cursorRoot.gameObject.activeSelf)cursorRoot.gameObject.SetActive(false);_lastHoverOrtho=-1f;return;}
+   var mp=Input.mousePosition;var cp=game.view.transform.position;float os=game.view.orthographicSize;
+   if((mp-_lastHoverMouse).sqrMagnitude<.25f&&(cp-_lastHoverCamPos).sqrMagnitude<.0004f&&Mathf.Abs(os-_lastHoverOrtho)<.01f&&selected==_lastHoverSel&&rotation==_lastHoverRot&&buildings.Count==_lastHoverBuildings)return;
+   _lastHoverMouse=mp;_lastHoverCamPos=cp;_lastHoverOrtho=os;_lastHoverSel=selected;_lastHoverRot=rotation;_lastHoverBuildings=buildings.Count;
+   hasHover=false;hoverValid=false;cursorRoot.gameObject.SetActive(false);
+   var ray=game.view.ScreenPointToRay(mp);float t;if(!new Plane(Vector3.up,new Vector3(0,SeaLifeRuntime.Sea,0)).Raycast(ray,out t))return;
    var p=ray.GetPoint(t);hovered=new Vector2Int(Mathf.RoundToInt((p.x-GridOrigin.x)/2),Mathf.RoundToInt((p.z-GridOrigin.y)/2));hasHover=true;
    hoverValid=CanPlace(hovered,selected,rotation,true,out hoverReason);p=CellPosition(hovered);hoverDepth=DepthAt(p,Connector(hovered,selected));hoverZone=Zone(p,hoverDepth);
    cursorRoot.gameObject.SetActive(true);cursorRoot.position=p;cursorRoot.rotation=Quaternion.Euler(0,rotation*90,0);

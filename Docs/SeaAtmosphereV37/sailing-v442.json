@@ -1,7 +1,7 @@
 {
     "frames": 480,
-    "averageFps": 92.92310333251953,
-    "p95FrameMs": 13.371200561523438,
-    "boatTravelMeters": 23.922008514404298,
-    "headingChangeDegrees": 39.72198486328125
+    "averageFps": 92.90509796142578,
+    "p95FrameMs": 14.747099876403809,
+    "boatTravelMeters": 24.226848602294923,
+    "headingChangeDegrees": 39.896728515625
 }

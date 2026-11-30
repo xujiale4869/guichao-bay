@@ -59,6 +59,7 @@ namespace Deepsea {
   T Own<T>(T o)where T:UnityEngine.Object{owned.Add(o);return o;}
   Material Material(string n){var m=Resources.Load<Material>("SeaLifeV25/Materials/"+n);if(m==null)throw new InvalidOperationException("v25 material missing "+n);return m;}
   void Update(){if(!Ready)return;if(!game.Paused)Clock+=Time.deltaTime;
+   if(!game.InRoom&&!checking)return;
    var t=Clock*.14f;causticsMaterial.SetVector("_CausticsOffset",new Vector4(t,t*.7f,-t*.6f,t*.9f));
    surfaceMaterial.SetVector("_CausticsOffset",new Vector4(t*.35f,t*.23f,-t*.17f,t*.2f));
   }

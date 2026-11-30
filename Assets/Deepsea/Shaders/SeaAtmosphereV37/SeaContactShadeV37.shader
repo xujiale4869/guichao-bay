@@ -25,7 +25,7 @@ Shader "Deepsea/SeaContactShadeV37"
                 float shape = saturate(1.0 - smoothstep(0.08, 0.96, r));
                 float softFalloff = shape * shape * shape;
                 half3 coolSkyShadow = _Tint.rgb;
-                float alpha = min(_Tint.a, 0.15) * softFalloff * i.color.a;
+                float alpha = min(_Tint.a, 0.085) * softFalloff * i.color.a;
                 return half4(coolSkyShadow, alpha);
             }
             ENDHLSL

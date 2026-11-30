@@ -42,7 +42,18 @@ half3 OceanLowLight(float3 p,float3 n,half3 albedo){
 }
 
 half3 OceanLow(V i){
- float3 n=normalize(i.n),w=pow(abs(n),4);w/=max(.001,dot(w,1));
+ float3 n=normalize(i.n);
+ float subDepth=-.22-i.world.y;
+ if(subDepth>1.5){
+  half3 fastTex=SAMPLE_TEXTURE2D_LOD(_BaseMap,sampler_BaseMap,i.mapping.xz*_Scale,1.0).rgb;
+  half fastLum=dot(fastTex,half3(.299,.587,.114));fastTex=lerp(fastLum.xxx,fastTex,.62);
+  half3 fastAlb=_BaseColor.rgb*lerp(half3(.5,.5,.5),fastTex,_TextureContrast)*half3(.62,.73,.70);
+  Light fastSun=GetMainLight();
+  half3 fastC=fastAlb*(half3(.11,.15,.17)+fastSun.color*saturate(dot(n,fastSun.direction))*.92);
+  float fastDeep=saturate((-i.world.y-.7)/16.3);
+  return lerp(fastC,fastC*half3(.35,.68,.71),fastDeep*.65);
+ }
+ float3 w=pow(abs(n),4);w/=max(.001,dot(w,1));
  half3 tex=SampleRock(i.mapping,w);half lum=dot(tex,half3(.299,.587,.114));tex=lerp(lum.xxx,tex,.62);
  half3 albedo=_BaseColor.rgb*lerp(half3(.5,.5,.5),tex,_TextureContrast);
  if(_Kind>.5&&_Kind<1.5){float sand=smoothstep(.55,.9,n.y)*(1-smoothstep(.15,1.45,i.world.y))*smoothstep(-18,-5,i.world.y);albedo=lerp(albedo,SAMPLE_TEXTURE2D(_SandMap,sampler_SandMap,i.world.xz*.2).rgb*_SandColor.rgb,sand);}

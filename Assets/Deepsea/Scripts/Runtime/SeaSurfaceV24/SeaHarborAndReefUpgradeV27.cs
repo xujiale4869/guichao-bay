@@ -22,6 +22,7 @@ namespace Deepsea {
   readonly Dictionary<MeshFilter,Mesh> originalMeshes=new Dictionary<MeshFilter,Mesh>();
   readonly List<Action<bool>> restores=new List<Action<bool>>();
   Vector3 previousVelocity;Vector2 swing,swingVelocity;float clock;int loadedMeshes;
+  float lastCoralVibrancy=-1f,lastKelpSway=-1f;
   Material water;Shader originalWaterShader,harborWaterShader;float originalReefLife;
   public int ChangedRenderers {get;private set;}
   [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -69,7 +70,8 @@ namespace Deepsea {
    float flicker=.97f+.03f*Mathf.Sin(clock*9+Mathf.Cos(clock*4));boatLight.intensity=lanternLightIntensity*flicker;pierLight.intensity=lanternLightIntensity*1.15f*flicker;
    PublishLight("_HarborV27Boat",boatLight);PublishLight("_HarborV27Pier",pierLight);
    Shader.SetGlobalFloat("_HarborV27Time",clock);
-   foreach(var m in corals)m.SetFloat("_CoralVibrancy",coralVibrancy);kelp.SetFloat("_SwayAmplitude",kelpSwayAmplitude);
+   if(lastCoralVibrancy!=coralVibrancy){lastCoralVibrancy=coralVibrancy;foreach(var m in corals)m.SetFloat("_CoralVibrancy",coralVibrancy);}
+   if(lastKelpSway!=kelpSwayAmplitude){lastKelpSway=kelpSwayAmplitude;kelp.SetFloat("_SwayAmplitude",kelpSwayAmplitude);}
   }
   void PublishLight(string key,Light light){var p=light.transform.position;Shader.SetGlobalVector(key,new Vector4(p.x,p.y,p.z,light.range));Shader.SetGlobalVector(key+"Color",(Vector4)(light.color*light.intensity));}
   static Transform Group(string name,Transform parent,Vector3 local){var t=new GameObject(name).transform;t.SetParent(parent,false);t.localPosition=local;return t;}

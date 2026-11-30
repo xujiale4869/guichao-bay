@@ -18,6 +18,21 @@ Shader "Deepsea/StylizedCoastalCraftV32"
         Tags { "RenderType"="Opaque" "RenderPipeline"="UniversalPipeline" }
         Cull Back
 
+        HLSLINCLUDE
+        #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+        TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap);
+        CBUFFER_START(UnityPerMaterial)
+            half4 _BaseColor;
+            float _CraftMode;
+            float _GrainScale;
+            float _NormalStrength;
+            float _Roughness;
+            float _EdgeWear;
+            float _MossStrength;
+            float _AOStrength;
+        CBUFFER_END
+        ENDHLSL
+
         Pass
         {
             Name "CoastalCraftForward"
@@ -32,23 +47,9 @@ Shader "Deepsea/StylizedCoastalCraftV32"
             #pragma multi_compile_fragment _ _SHADOWS_SOFT
             #pragma multi_compile_fog
 
-            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
             #include "HarborLightingV27.hlsl"
-
-            TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap);
-
-            CBUFFER_START(UnityPerMaterial)
-                half4 _BaseColor;
-                float _CraftMode;
-                float _GrainScale;
-                float _NormalStrength;
-                float _Roughness;
-                float _EdgeWear;
-                float _MossStrength;
-                float _AOStrength;
-            CBUFFER_END
 
             struct Attributes
             {
@@ -111,6 +112,25 @@ Shader "Deepsea/StylizedCoastalCraftV32"
             {
                 UNITY_SETUP_INSTANCE_ID(i);
                 float3 geomN = normalize(i.normalWS);
+                half3 texCol = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv).rgb;
+                half3 tint = dot(i.vertColor.rgb, half3(1,1,1)) > .05 ? i.vertColor.rgb : half3(1,1,1);
+                float cavity = i.vertColor.a > .001 ? lerp(1.0, i.vertColor.a, _AOStrength) : 1.0;
+
+                bool farView = unity_OrthoParams.w > 0.5
+                    ? unity_OrthoParams.y > 22.0
+                    : (length(_WorldSpaceCameraPos - i.worldPos) / max(1.0, abs(unity_CameraProjection._m11) * 0.48)) > 36.0;
+                [branch] if (farView)
+                {
+                    half3 fastAlb = texCol * _BaseColor.rgb * tint * lerp(.85, 1.0, cavity);
+                    float fastAbove = i.worldPos.y + .22;
+                    float fastWet = (1.0 - smoothstep(-.35, .62, fastAbove)) * _MossStrength;
+                    fastAlb = lerp(fastAlb, fastAlb * half3(.53, .62, .58), fastWet);
+                    Light fastSun = GetMainLight();
+                    half ndl = saturate(dot(geomN, fastSun.direction));
+                    half3 fastLit = fastAlb * (half3(.22, .27, .31) * cavity + fastSun.color * (ndl * .82) + HarborDiffuseV27(i.worldPos, geomN));
+                    return half4(MixFog(fastLit, i.fog), 1.0);
+                }
+
                 float height = EvaluateCraftMicroRelief(i.worldPos, i.uv, _CraftMode);
                 // Screen-space surface gradient avoids a tangent flip across bevel faces.
                 float3 a = ddx(i.worldPos), b = ddy(i.worldPos);
@@ -121,9 +141,6 @@ Shader "Deepsea/StylizedCoastalCraftV32"
                 gradient *= min(.0035 * _NormalStrength, .24 / max(length(gradient), 1e-3));
                 float3 n = normalize(geomN - gradient);
 
-                half3 texCol = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv).rgb;
-                half3 tint = dot(i.vertColor.rgb, half3(1,1,1)) > .05 ? i.vertColor.rgb : half3(1,1,1);
-                float cavity = i.vertColor.a > .001 ? lerp(1.0, i.vertColor.a, _AOStrength) : 1.0;
                 half3 albedo = texCol * _BaseColor.rgb * tint * lerp(.88,1.09,height) * lerp(.85,1.0,cavity);
                 float edge = smoothstep(.15,.49,geomN.y) * (1.0-smoothstep(.78,.995,geomN.y));
                 albedo += albedo * half3(.22,.18,.12) * edge * _EdgeWear;

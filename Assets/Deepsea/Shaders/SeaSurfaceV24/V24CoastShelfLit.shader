@@ -19,7 +19,16 @@ half3 OceanLowLight(float3 p,float3 n,half3 albedo){
 }
 
 half3 OceanLow(V i){
- float3 n=normalize(i.n),w=pow(abs(n),4);w/=max(.001,dot(w,1));float3 p=i.world*.43;
+ float3 n=normalize(i.n);
+ if((-.22-i.world.y)>1.5){
+  half3 fastStone=SAMPLE_TEXTURE2D_LOD(_BaseMap,sampler_BaseMap,i.world.xz*.43,1.0).rgb;
+  half fastLum=dot(fastStone,half3(.299,.587,.114));
+  fastStone=pow(max(lerp(fastLum.xxx,fastStone,.30),.001),.72)*half3(1.08,1.16,1.18);
+  fastStone=lerp(half3(.20,.23,.21),fastStone,saturate(i.c.r))*half3(.78,.88,.86);
+  Light fastSun=GetMainLight();
+  return fastStone*(half3(.11,.16,.18)+fastSun.color*saturate(dot(n,fastSun.direction))*.92);
+ }
+ float3 w=pow(abs(n),4);w/=max(.001,dot(w,1));float3 p=i.world*.43;
  half3 stone=SAMPLE_TEXTURE2D(_BaseMap,sampler_BaseMap,p.zy).rgb*w.x+SAMPLE_TEXTURE2D(_BaseMap,sampler_BaseMap,p.xz).rgb*w.y+SAMPLE_TEXTURE2D(_BaseMap,sampler_BaseMap,p.xy).rgb*w.z;
  half lum=dot(stone,half3(.299,.587,.114));stone=pow(max(lerp(lum.xxx,stone,.30),.001),.72)*half3(1.08,1.16,1.18);
  half3 sand=lerp(half3(.20,.23,.21),SAMPLE_TEXTURE2D(_SandMap,sampler_SandMap,i.world.xz*.19).rgb*.72,.36);

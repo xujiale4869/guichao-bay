@@ -142,11 +142,14 @@ namespace Deepsea
             game.PlaceBoat(position,72);
             game.SetWaterReviewAngleV35(sideView,customSailZoom);
             yield return new WaitForSecondsRealtime(.8f);
+            // The water clock updates before LateUpdate moves the visible hull.
+            yield return new WaitForEndOfFrame();
             Check(FloatingSupportsClearV401(navigation,visual),"v40.1 deep-water broadside clears the bow and stern support points");
             yield return Capture("v401-hull-broadside");
             game.PlaceBoat(position,33);
             game.SetWaterReviewAngleV35(sideView,customSailZoom);
             yield return new WaitForSecondsRealtime(.65f);
+            yield return new WaitForEndOfFrame();
             Check(FloatingSupportsClearV401(navigation,visual),"v40.1 bow-quarter view clears the bow and stern support points");
             yield return Capture("v401-hull-bow-quarter");
 
@@ -154,6 +157,7 @@ namespace Deepsea
             game.SetWaterReviewAngleV35(sideView,customSailZoom);
             game.DriveInput = Vector2.up;
             yield return new WaitForSecondsRealtime(1.25f);
+            yield return new WaitForEndOfFrame();
             Check(navigation.WakeCount > 1 && FloatingSupportsClearV401(navigation,visual),
                 "v40.1 deep-water sailing emits a wake while keeping both end supports clear");
             yield return Capture("v401-hull-underway");
@@ -220,11 +224,13 @@ namespace Deepsea
             {
                 Time.timeScale = 0;
                 atmosphere.PresentForReview(false);
-                Check(!carpet.gameObject.activeInHierarchy && atmosphere.ClutterVisibilityMatches(true),
+                Check(!carpet.gameObject.activeInHierarchy && atmosphere.ClutterVisibilityMatches(true) &&
+                    atmosphere.EcoTerracesMatch(false),
                     "v43 baseline restores legacy shore plants and hides coastal grass and upland groves");
                 yield return Capture("v442-coast-baseline");
                 atmosphere.PresentForReview(true);
-                Check(carpet.gameObject.activeInHierarchy && atmosphere.ClutterVisibilityMatches(false),
+                Check(carpet.gameObject.activeInHierarchy && atmosphere.ClutterVisibilityMatches(false) &&
+                    atmosphere.EcoTerracesMatch(true),
                     "v43 presentation restores the new grass and upland groves and hides legacy shore clutter");
                 yield return Capture("v442-coast-panorama");
                 Time.timeScale = 1;
@@ -282,32 +288,32 @@ namespace Deepsea
         {
             golden = 0;
             if (region == null || region.childCount == 0) return false;
-            int innerLayers = SeaCinematicLightingAndAtmosphereV37.VelvetShellCountV44;
-            var outerLayers = SeaCinematicLightingAndAtmosphereV37.OuterVelvetLayersV442;
-            int count = outer ? outerLayers.Length : innerLayers;
+            int totalBase = 0, totalBlades = 0;
             foreach (Transform tile in region)
             {
+                var filter = tile.GetComponent<MeshFilter>();
                 var renderer = tile.GetComponent<MeshRenderer>();
-                var mesh = atmosphere.FullGrassMeshV442(tile.GetComponent<MeshFilter>());
+                var mesh = atmosphere.FullGrassMeshV442(filter);
                 if (mesh == null || renderer == null || renderer.sharedMaterial.shader.name != "Deepsea/VelvetShellGrassV44" ||
                     !renderer.sharedMaterial.shader.isSupported ||
                     renderer.shadowCastingMode != UnityEngine.Rendering.ShadowCastingMode.Off ||
-                    mesh.subMeshCount != 1 || mesh.vertexCount % count != 0) return false;
+                    mesh.subMeshCount != 1 ||
+                    !atmosphere.TryGetMeadowCountsV45(filter, out int baseVerts, out int bladeVerts) ||
+                    baseVerts <= 0 || mesh.vertexCount != baseVerts + bladeVerts) return false;
 
-                int length = mesh.vertexCount/count;
+                totalBase += baseVerts;
+                totalBlades += bladeVerts;
                 var uv = mesh.uv;
-                for (int layer = 0; layer < count; layer++)
-                {
-                    int shell = outer ? outerLayers[layer] : innerLayers-1-layer;
-                    if (Mathf.Abs(uv[layer*length].x-shell/(innerLayers-1f)) > .0001f) return false;
-                }
                 var positions = mesh.vertices;
                 var colors = mesh.colors32;
-                for (int i = 0; i < length; i++)
+                for (int i = 0; i < baseVerts; i++)
+                {
+                    if (Mathf.Abs(uv[i].x) > .0001f) return false;
                     if (colors[i].r > 10 && roots.Add(positions[i]) && colors[i].g >= 90)
                         golden++;
+                }
             }
-            return true;
+            return totalBase > 0 && totalBlades > totalBase * 2;
         }
 
         bool FloatingSupportsClearV401(SeaLifeNavigationV23 navigation, Transform visual)

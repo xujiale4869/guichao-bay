@@ -60,7 +60,7 @@ namespace Deepsea
             priorWaterPosition = waterFilter.transform.position; priorWaterScale = waterFilter.transform.localScale;
             waterFilter.transform.localScale = Vector3.one;
             waterFilter.transform.position = new Vector3(20f, SeaLifeRuntime.Sea, 10f);
-            Mesh waterMesh = GridMeshWithColors("V30_WaterSurface", -260f, 260f, -260f, 260f, 180, 180, (x, z) => 0f, false);
+            Mesh waterMesh = GridMeshWithColors("V30_WaterSurface", -260f, 260f, -260f, 260f, 136, 136, (x, z) => 0f, false);
             var wb = waterMesh.bounds;
             wb.Expand(Vector3.up * 4f);
             waterMesh.bounds = wb;

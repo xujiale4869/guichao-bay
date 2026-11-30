@@ -56,12 +56,24 @@ namespace Deepsea
         private Transform _marineEcologyRoot;
         private readonly List<SilverFishParticle> _trenchSchool = new List<SilverFishParticle>();
         private readonly List<ReefGoldenFishParticle> _reefGoldenSchool = new List<ReefGoldenFishParticle>();
+        private Mesh _silverFishMesh;
+        private Material _silverFishMat, _goldenFishMat;
+        private readonly Matrix4x4[] _silverMatrices = new Matrix4x4[72];
+        private readonly Matrix4x4[] _goldenMatrices = new Matrix4x4[28];
+        private int _silverDrawCount, _goldenDrawCount;
+        private bool _fishInstancingActive;
         private Transform _mantaRay;
+        private MeshRenderer _mantaRenderer;
         private float _mantaPhase;
+        private float _syncedCaustics = -1f, _syncedCausticsScale = -1f, _syncedCausticsSpeed = -1f;
+        private float _syncedGlint = -1f, _syncedGlintFocus = -1f, _syncedGlintScale = -1f;
+        private float _syncedFoam = -1f, _syncedVisibility = -1f;
 
         private struct SilverFishParticle
         {
             public Transform tr;
+            public MeshRenderer mr;
+            public Vector3 scale;
             public float pathT;
             public float speed;
             public float streamBranch;
@@ -73,6 +85,8 @@ namespace Deepsea
         private struct ReefGoldenFishParticle
         {
             public Transform tr;
+            public MeshRenderer mr;
+            public Vector3 scale;
             public Vector3 anchor;
             public float radiusX;
             public float radiusZ;
@@ -227,6 +241,20 @@ namespace Deepsea
         private void SyncLiveParametersToMaterial()
         {
             if (_v26WaterMaterial == null) return;
+            if (_syncedCaustics == causticsIntensity && _syncedCausticsScale == causticsScale &&
+                _syncedCausticsSpeed == causticsSpeed && _syncedGlint == glintIntensity &&
+                _syncedGlintFocus == glintFocus && _syncedGlintScale == glintScale &&
+                _syncedFoam == foamIntensity && _syncedVisibility == waterVisibility) return;
+
+            _syncedCaustics = causticsIntensity;
+            _syncedCausticsScale = causticsScale;
+            _syncedCausticsSpeed = causticsSpeed;
+            _syncedGlint = glintIntensity;
+            _syncedGlintFocus = glintFocus;
+            _syncedGlintScale = glintScale;
+            _syncedFoam = foamIntensity;
+            _syncedVisibility = waterVisibility;
+
             _v26WaterMaterial.SetFloat("_CausticsIntensity", causticsIntensity);
             _v26WaterMaterial.SetFloat("_CausticsScale", causticsScale);
             _v26WaterMaterial.SetFloat("_CausticsSpeed", causticsSpeed);
@@ -340,13 +368,18 @@ namespace Deepsea
             mantaGo.transform.position = new Vector3(-3.5f, seaLevel - 0.85f, -4.2f);
             mantaGo.transform.localScale = Vector3.one * 1.05f;
             mantaGo.AddComponent<MeshFilter>().sharedMesh = mantaMesh;
-            mantaGo.AddComponent<MeshRenderer>().sharedMaterial = mantaMat;
+            _mantaRenderer = mantaGo.AddComponent<MeshRenderer>();
+            _mantaRenderer.sharedMaterial = mantaMat;
+            _mantaRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            _mantaRenderer.receiveShadows = false;
             _mantaRay = mantaGo.transform;
 
             Mesh silverFishMesh = BuildSlenderSilverFishMesh();
             _owned.Add(silverFishMesh);
-            Material silverMat = new Material(litShader) { name = "V26_TrenchSilverSchoolMat" };
+            Material silverMat = new Material(litShader) { name = "V26_TrenchSilverSchoolMat", enableInstancing = true };
             _owned.Add(silverMat);
+            _silverFishMesh = silverFishMesh;
+            _silverFishMat = silverMat;
             if (silverMat.HasProperty("_BaseColor")) silverMat.SetColor("_BaseColor", new Color(0.86f, 0.95f, 0.99f, 1f));
             if (silverMat.HasProperty("_RimColor")) silverMat.SetColor("_RimColor", new Color(0.72f, 0.92f, 0.98f, 1f));
             if (silverMat.HasProperty("_Smoothness")) silverMat.SetFloat("_Smoothness", 0.92f);
@@ -363,11 +396,16 @@ namespace Deepsea
                 float scale = UnityEngine.Random.Range(0.24f, 0.35f);
                 fg.transform.localScale = new Vector3(scale * 0.68f, scale * 0.75f, scale * 1.30f);
                 fg.AddComponent<MeshFilter>().sharedMesh = silverFishMesh;
-                fg.AddComponent<MeshRenderer>().sharedMaterial = silverMat;
+                var fgMr = fg.AddComponent<MeshRenderer>();
+                fgMr.sharedMaterial = silverMat;
+                fgMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                fgMr.receiveShadows = false;
 
                 _trenchSchool.Add(new SilverFishParticle
                 {
                     tr = fg.transform,
+                    mr = fgMr,
+                    scale = fg.transform.localScale,
                     pathT = i / (float)count,
                     speed = UnityEngine.Random.Range(0.038f, 0.054f),
                     streamBranch = (i % 3 == 0) ? 1f : -0.6f,
@@ -377,8 +415,9 @@ namespace Deepsea
                 });
             }
 
-            Material goldenReefMat = new Material(litShader) { name = "V26_ReefGoldenAnthiasMat" };
+            Material goldenReefMat = new Material(litShader) { name = "V26_ReefGoldenAnthiasMat", enableInstancing = true };
             _owned.Add(goldenReefMat);
+            _goldenFishMat = goldenReefMat;
             if (goldenReefMat.HasProperty("_BaseColor")) goldenReefMat.SetColor("_BaseColor", new Color(0.98f, 0.66f, 0.16f, 1f));
             if (goldenReefMat.HasProperty("_RimColor")) goldenReefMat.SetColor("_RimColor", new Color(1.0f, 0.86f, 0.35f, 1f));
             if (goldenReefMat.HasProperty("_Smoothness")) goldenReefMat.SetFloat("_Smoothness", 0.80f);
@@ -398,7 +437,10 @@ namespace Deepsea
                 float sc = UnityEngine.Random.Range(0.20f, 0.29f);
                 gf.transform.localScale = new Vector3(sc * 0.85f, sc * 1.15f, sc * 1.05f);
                 gf.AddComponent<MeshFilter>().sharedMesh = silverFishMesh;
-                gf.AddComponent<MeshRenderer>().sharedMaterial = goldenReefMat;
+                var gfMr = gf.AddComponent<MeshRenderer>();
+                gfMr.sharedMaterial = goldenReefMat;
+                gfMr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                gfMr.receiveShadows = false;
 
                 Vector3 anchor = reefAnchors[i % reefAnchors.Length] + new Vector3(
                     UnityEngine.Random.Range(-0.9f, 0.9f),
@@ -409,6 +451,8 @@ namespace Deepsea
                 _reefGoldenSchool.Add(new ReefGoldenFishParticle
                 {
                     tr = gf.transform,
+                    mr = gfMr,
+                    scale = gf.transform.localScale,
                     anchor = anchor,
                     radiusX = UnityEngine.Random.Range(0.55f, 1.35f),
                     radiusZ = UnityEngine.Random.Range(0.55f, 1.35f),
@@ -420,10 +464,15 @@ namespace Deepsea
             UnityEngine.Random.state = randomState;
         }
 
+        private Camera _cachedCam;
+
         private void AnimateMarineEcology(float dt)
         {
             if (_marineEcologyRoot == null || _waterRenderer == null) return;
+            if (_game != null && _game.InRoom) return;
             float seaLevel = _waterRenderer.bounds.center.y;
+            var seamless = SeaSeamlessWorldAndNauticalUIV29.Active;
+            bool hasSeamlessHeight = seamless != null && seamless.Ready;
 
             if (_mantaRay != null)
             {
@@ -439,7 +488,7 @@ namespace Deepsea
                     Mathf.Sin((_mantaPhase + 0.05f) * 2.2f) * 0.08f,
                     Mathf.Cos((_mantaPhase + 0.05f) * 0.85f) * 2.1f
                 );
-                _mantaRay.position = SafeSwimmingPosition(pos, 0.22f, _mantaRay.GetComponent<MeshRenderer>());
+                _mantaRay.position = SafeSwimmingPosition(pos, 0.22f, _mantaRenderer, seamless, hasSeamlessHeight);
                 Vector3 dir = nextPos - pos;
                 if (dir.sqrMagnitude > 0.00001f)
                 {
@@ -448,37 +497,86 @@ namespace Deepsea
                 }
             }
 
-            for (int i = 0; i < _trenchSchool.Count; i++)
+            if (_cachedCam == null) _cachedCam = Camera.main;
+            bool useInstancing = SeaSeamlessWorldAndNauticalUIV29.SceneEnabled &&
+                                 SeaCinematicLightingAndAtmosphereV37.AtmospherePresentedV45 &&
+                                 _silverFishMesh != null && _silverFishMat != null && _goldenFishMat != null;
+            if (useInstancing != _fishInstancingActive)
             {
-                var f = _trenchSchool[i];
-                if (f.tr == null) continue;
-                f.pathT = Mathf.Repeat(f.pathT + dt * f.speed, 1.0f);
-
-                Vector3 p0 = EvaluateTrenchSpline(f.pathT, seaLevel, f.streamBranch, f.lateralOffset, f.verticalOffset, f.phase + _clock * 2.1f);
-                Vector3 p1 = EvaluateTrenchSpline(Mathf.Min(0.999f, f.pathT + 0.015f), seaLevel, f.streamBranch, f.lateralOffset, f.verticalOffset, f.phase + _clock * 2.1f);
-                f.tr.position = SafeSwimmingPosition(p0, 0.12f, f.tr.GetComponent<MeshRenderer>());
-                Vector3 fwd = p1 - p0;
-                if (fwd.sqrMagnitude > 0.00001f)
+                _fishInstancingActive = useInstancing;
+                if (useInstancing)
                 {
-                    float shimmerRoll = Mathf.Sin(_clock * 4.5f + f.phase) * 16f;
-                    f.tr.rotation = Quaternion.LookRotation(fwd.normalized, Vector3.up) * Quaternion.Euler(0f, 0f, shimmerRoll);
+                    for (int i = 0; i < _trenchSchool.Count; i++)
+                        if (_trenchSchool[i].mr != null) _trenchSchool[i].mr.enabled = false;
+                    for (int i = 0; i < _reefGoldenSchool.Count; i++)
+                        if (_reefGoldenSchool[i].mr != null) _reefGoldenSchool[i].mr.enabled = false;
                 }
-                _trenchSchool[i] = f;
+                _silverDrawCount = 0;
+                _goldenDrawCount = 0;
             }
 
-            for (int i = 0; i < _reefGoldenSchool.Count; i++)
+            bool farCamera = _cachedCam != null && (_cachedCam.transform.position - new Vector3(4f, seaLevel, 0f)).sqrMagnitude > 52f * 52f;
+            bool skipUpdate = farCamera && (Time.frameCount & 1) != 0 && (!useInstancing || _silverDrawCount > 0);
+            if (!skipUpdate)
             {
-                var gf = _reefGoldenSchool[i];
-                if (gf.tr == null) continue;
-                float a = _clock * gf.speed + gf.phase;
-                Vector3 p0 = gf.anchor + new Vector3(Mathf.Sin(a) * gf.radiusX, Mathf.Sin(a * 1.7f) * 0.08f, Mathf.Cos(a * 0.85f) * gf.radiusZ);
-                Vector3 p1 = gf.anchor + new Vector3(Mathf.Sin(a + 0.08f) * gf.radiusX, Mathf.Sin((a + 0.08f) * 1.7f) * 0.08f, Mathf.Cos((a + 0.08f) * 0.85f) * gf.radiusZ);
-                gf.tr.position = SafeSwimmingPosition(p0, 0.10f, gf.tr.GetComponent<MeshRenderer>());
-                Vector3 dir = p1 - p0;
-                if (dir.sqrMagnitude > 0.00001f)
+                float schoolDt = farCamera ? dt * 2f : dt;
+                int sCount = 0;
+                for (int i = 0; i < _trenchSchool.Count; i++)
                 {
-                    gf.tr.rotation = Quaternion.LookRotation(dir.normalized, Vector3.up);
+                    var f = _trenchSchool[i];
+                    if (f.tr == null) continue;
+                    f.pathT = Mathf.Repeat(f.pathT + schoolDt * f.speed, 1.0f);
+
+                    Vector3 p0 = EvaluateTrenchSpline(f.pathT, seaLevel, f.streamBranch, f.lateralOffset, f.verticalOffset, f.phase + _clock * 2.1f);
+                    Vector3 p1 = EvaluateTrenchSpline(Mathf.Min(0.999f, f.pathT + 0.015f), seaLevel, f.streamBranch, f.lateralOffset, f.verticalOffset, f.phase + _clock * 2.1f);
+                    Vector3 safePos = SafeSwimmingPosition(p0, 0.12f, useInstancing ? null : f.mr, seamless, hasSeamlessHeight, out bool valid);
+                    Vector3 fwd = p1 - p0;
+                    Quaternion rot = fwd.sqrMagnitude > 0.00001f
+                        ? Quaternion.LookRotation(fwd.normalized, Vector3.up) * Quaternion.Euler(0f, 0f, Mathf.Sin(_clock * 4.5f + f.phase) * 16f)
+                        : Quaternion.identity;
+                    if (useInstancing)
+                    {
+                        if (valid && sCount < _silverMatrices.Length)
+                            _silverMatrices[sCount++] = Matrix4x4.TRS(safePos, rot, f.scale);
+                    }
+                    else
+                    {
+                        f.tr.SetPositionAndRotation(safePos, rot);
+                    }
+                    _trenchSchool[i] = f;
                 }
+                _silverDrawCount = sCount;
+
+                int gCount = 0;
+                for (int i = 0; i < _reefGoldenSchool.Count; i++)
+                {
+                    var gf = _reefGoldenSchool[i];
+                    if (gf.tr == null) continue;
+                    float a = _clock * gf.speed + gf.phase;
+                    Vector3 p0 = gf.anchor + new Vector3(Mathf.Sin(a) * gf.radiusX, Mathf.Sin(a * 1.7f) * 0.08f, Mathf.Cos(a * 0.85f) * gf.radiusZ);
+                    Vector3 p1 = gf.anchor + new Vector3(Mathf.Sin(a + 0.08f) * gf.radiusX, Mathf.Sin((a + 0.08f) * 1.7f) * 0.08f, Mathf.Cos((a + 0.08f) * 0.85f) * gf.radiusZ);
+                    Vector3 safePos = SafeSwimmingPosition(p0, 0.10f, useInstancing ? null : gf.mr, seamless, hasSeamlessHeight, out bool valid);
+                    Vector3 dir = p1 - p0;
+                    Quaternion rot = dir.sqrMagnitude > 0.00001f ? Quaternion.LookRotation(dir.normalized, Vector3.up) : Quaternion.identity;
+                    if (useInstancing)
+                    {
+                        if (valid && gCount < _goldenMatrices.Length)
+                            _goldenMatrices[gCount++] = Matrix4x4.TRS(safePos, rot, gf.scale);
+                    }
+                    else
+                    {
+                        gf.tr.SetPositionAndRotation(safePos, rot);
+                    }
+                }
+                _goldenDrawCount = gCount;
+            }
+
+            if (useInstancing)
+            {
+                if (_silverDrawCount > 0)
+                    Graphics.DrawMeshInstanced(_silverFishMesh, 0, _silverFishMat, _silverMatrices, _silverDrawCount, null, UnityEngine.Rendering.ShadowCastingMode.Off, false);
+                if (_goldenDrawCount > 0)
+                    Graphics.DrawMeshInstanced(_silverFishMesh, 0, _goldenFishMat, _goldenMatrices, _goldenDrawCount, null, UnityEngine.Rendering.ShadowCastingMode.Off, false);
             }
         }
 
@@ -494,14 +592,25 @@ namespace Deepsea
             return new Vector3(x, y, z);
         }
 
-        private Vector3 SafeSwimmingPosition(Vector3 p, float clearance, Renderer renderer)
+        private Vector3 SafeSwimmingPosition(Vector3 p, float clearance, Renderer renderer, SeaSeamlessWorldAndNauticalUIV29 seamless, bool hasSeamlessHeight)
+            => SafeSwimmingPosition(p, clearance, renderer, seamless, hasSeamlessHeight, out _);
+
+        private Vector3 SafeSwimmingPosition(Vector3 p, float clearance, Renderer renderer, SeaSeamlessWorldAndNauticalUIV29 seamless, bool hasSeamlessHeight, out bool valid)
         {
             float sea = SeaLifeRuntime.Sea;
-            RaycastHit hit;
-            bool hasBottom = Physics.Raycast(new Vector3(p.x, sea + 30f, p.z), Vector3.down, out hit, 90f, ~0, QueryTriggerInteraction.Ignore);
-            float bottom = hasBottom ? hit.point.y : sea - 30f;
-            bool valid = bottom < sea - clearance - 0.30f;
-            renderer.enabled = valid;
+            float bottom;
+            if (hasSeamlessHeight)
+            {
+                bottom = seamless.HeightAt(p.x, p.z);
+            }
+            else
+            {
+                RaycastHit hit;
+                bool hasBottom = Physics.Raycast(new Vector3(p.x, sea + 30f, p.z), Vector3.down, out hit, 90f, ~0, QueryTriggerInteraction.Ignore);
+                bottom = hasBottom ? hit.point.y : sea - 30f;
+            }
+            valid = bottom < sea - clearance - 0.30f;
+            if (renderer != null && renderer.enabled != valid) renderer.enabled = valid;
             p.y = Mathf.Clamp(p.y, bottom + clearance, Mathf.Max(bottom + clearance, sea - 0.30f));
             return p;
         }

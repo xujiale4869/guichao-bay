@@ -7,11 +7,13 @@ Shader "Deepsea/V24CoastMapleSurface" {
   _Roughness("Roughness",Float)=.8 _Metallic("Metallic",Float)=0 _Cutoff("Alpha cut",Float)=.35
   _Sway("Sway",Float)=0 _Emission("Emission",Float)=0
   _AtlasCell("Coral atlas cell",Vector)=(0,0,.5,.5)
+  [Enum(UnityEngine.Rendering.CullMode)] _Cull("Cull",Float)=0
  }
- SubShader {Tags{"RenderType"="Opaque" "RenderPipeline"="UniversalPipeline"} Cull Off
+ SubShader {Tags{"RenderType"="Opaque" "RenderPipeline"="UniversalPipeline"} Cull [_Cull]
  HLSLINCLUDE
  #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
  #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+#include "OptionCHillside.hlsl"
  TEXTURE2D(_BaseMap);SAMPLER(sampler_BaseMap);TEXTURE2D(_BumpMap);SAMPLER(sampler_BumpMap);TEXTURE2D(_MaskMap);SAMPLER(sampler_MaskMap);
  TEXTURE2D(_LandMap);SAMPLER(sampler_LandMap);TEXTURE2D(_SandMap);SAMPLER(sampler_SandMap);TEXTURE2D(_CoverMap);SAMPLER(sampler_CoverMap);TEXTURE2D(_CausticMap);SAMPLER(sampler_CausticMap);
  float _OceanV24UnderLOD;
@@ -19,6 +21,7 @@ Shader "Deepsea/V24CoastMapleSurface" {
  half4 _BaseColor;float4 _AtlasCell;float _Mode,_Scale,_NormalStrength,_UseMask,_Roughness,_Metallic,_Cutoff,_Sway,_Emission;
  CBUFFER_END
  float _ShowcaseClay;
+ float _CoastV40Presentation;
  struct A{float4 p:POSITION;float3 n:NORMAL;float4 t:TANGENT;float2 uv:TEXCOORD0;half4 c:COLOR;UNITY_VERTEX_INPUT_INSTANCE_ID};
  struct V{float4 p:SV_POSITION;float3 w:TEXCOORD0;float3 n:TEXCOORD1;float4 t:TEXCOORD2;float2 uv:TEXCOORD3;half4 c:COLOR;UNITY_VERTEX_INPUT_INSTANCE_ID};
  V Vert(A a){V o;UNITY_SETUP_INSTANCE_ID(a);UNITY_TRANSFER_INSTANCE_ID(a,o);o.w=TransformObjectToWorld(a.p.xyz);
@@ -39,10 +42,18 @@ half3 OceanLowLight(float3 p,float3 n,half3 albedo){
 }
 
 half3 OceanLow(V i){
- float3 n=normalize(i.n),w=pow(abs(n),4);w/=max(.001,dot(w,1));
+ float3 n=normalize(i.n);float depth=-.22-i.w.y;
+ if(_CoastV40Presentation>.5 && depth>1.6){
+  half3 fastTex=_Mode>1.5?SAMPLE_TEXTURE2D_LOD(_BaseMap,sampler_BaseMap,i.uv,1.0).rgb:SAMPLE_TEXTURE2D_LOD(_BaseMap,sampler_BaseMap,i.w.xz*_Scale,1.0).rgb;
+  half3 fastAlb=fastTex*_BaseColor.rgb*half3(.9184,.9712,.9568);
+  Light fastSun=GetMainLight();
+  half3 fastC=fastAlb*(half3(.14,.22,.28)+fastSun.color*saturate(dot(n,fastSun.direction))*.92);
+  return fastC+fastAlb*half3(.12,.17,.18)*exp(-depth*.10)+fastAlb*_Emission;
+ }
+ float3 w=pow(abs(n),4);w/=max(.001,dot(w,1));
  half3 albedo=Base(i,w).rgb*_BaseColor.rgb*half3(.9184,.9712,.9568);
  if(abs(_Mode-1)<.1){float sand=smoothstep(.50,.91,n.y)*(1-saturate(i.c.r));half3 grit=SAMPLE_TEXTURE2D(_SandMap,sampler_SandMap,i.w.xz*.17).rgb;grit=lerp(half3(.57,.58,.47),grit,.6)*half3(.92,.92,.80);albedo=lerp(albedo,grit,sand);}
- half3 c=OceanLowLight(i.w,n,albedo);float depth=-.22-i.w.y;
+ half3 c=OceanLowLight(i.w,n,albedo);
  c+=albedo*half3(.12,.17,.18)*exp(-depth*.10);
  if(abs(_Mode-5)<.1)c.r*=min(24,exp(depth*1.12));
  return c+albedo*_Emission;
@@ -57,8 +68,32 @@ half3 OceanLow(V i){
  #pragma multi_compile_instancing
  #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE _MAIN_LIGHT_SHADOWS_SCREEN
  #pragma multi_compile_fragment _ _SHADOWS_SOFT
- half4 Frag(V i):SV_Target {UNITY_SETUP_INSTANCE_ID(i);float budget=smoothstep(.25,.85,-.22-i.w.y)*_OceanV24UnderLOD*((_Mode<1.5||(_Mode>4.5&&_Mode<7.5))?1:0)*step(-.22,_WorldSpaceCameraPos.y);if(budget>.999)return half4(OceanLow(i),1);ClipLeaf(i);float3 n=normalize(i.n),geom=n,weight=pow(abs(n),4);weight/=max(.001,dot(weight,1));
- half4 tex=Base(i,weight);half3 albedo=tex.rgb*_BaseColor.rgb;if(abs(_Mode-4)<.1)albedo*=i.c.rgb;float rough=_Roughness,ao=1;
+ half4 Frag(V i):SV_Target {UNITY_SETUP_INSTANCE_ID(i);float subDepth=-.22-i.w.y;float budget=smoothstep(.25,.85,subDepth)*_OceanV24UnderLOD*((_Mode<1.5||(_Mode>4.5&&_Mode<7.5))?1:0);if(_CoastV40Presentation>.5&&_ShowcaseClay<.5&&(_Mode<1.5||abs(_Mode-8)<.1))budget=max(budget,smoothstep(1.6,2.6,subDepth));budget*=step(-.22,_WorldSpaceCameraPos.y);if(budget>.999)return half4(OceanLow(i),1);ClipLeaf(i);float3 n=normalize(i.n),geom=n,weight=pow(abs(n),4);weight/=max(.001,dot(weight,1));
+ half4 tex=Base(i,weight);half3 albedo=tex.rgb*_BaseColor.rgb;
+ if(abs(_Mode-4)<.1){
+  if(_BaseColor.g>_BaseColor.r*1.12){
+   half leafLum=max(tex.r,max(tex.g,tex.b));
+   half vertLum=max(i.c.r,max(i.c.g,i.c.b));
+   albedo=(.30+.70*leafLum)*(.68+.32*vertLum)*_BaseColor.rgb;
+   if(_ShowcaseClay<.5){
+    float crownGrad=saturate(geom.y*.56+.44)*smoothstep(0.8,5.4,i.w.y);
+    float cluster=.5+.5*sin(i.w.x*1.12+cos(i.w.z*1.04)*1.5+i.w.y*.70);
+    half3 coolForest=albedo*half3(.42,.64,.68)+half3(.012,.034,.036);
+    half3 warmOlive=lerp(albedo*half3(1.26,1.22,.76),half3(.52,.80,.23),.28);
+    albedo=lerp(coolForest,warmOlive,smoothstep(.14,.86,crownGrad*.74+cluster*.26));
+   }
+  }else{
+   albedo*=i.c.rgb;
+   if(_ShowcaseClay<.5){
+    float crownGrad=saturate(geom.y*.56+.44)*smoothstep(0.8,5.4,i.w.y);
+    float cluster=.5+.5*sin(i.w.x*1.12+cos(i.w.z*1.04)*1.5+i.w.y*.70);
+    half3 deepCrimson=albedo*half3(.74,.52,.72)+half3(.026,.038,.062);
+    half3 sunlitCrown=lerp(albedo*half3(1.22,1.08,.80),half3(.98,.48,.18),.26);
+    albedo=lerp(deepCrimson,sunlitCrown,smoothstep(.12,.88,crownGrad*.72+cluster*.28));
+   }
+  }
+ }
+ float rough=_Roughness,ao=1;
  float2 uv=i.uv;if(_Mode<1.5)uv=(weight.x>weight.y&&weight.x>weight.z?i.w.zy:weight.y>weight.z?i.w.xz:i.w.xy)*_Scale;
  if(_UseMask>.5){half3 arm=SAMPLE_TEXTURE2D(_MaskMap,sampler_MaskMap,uv).rgb;ao=lerp(.65,1,arm.r);rough=arm.g;}
  if(_NormalStrength>.01){float3 b=UnpackNormal(SAMPLE_TEXTURE2D(_BumpMap,sampler_BumpMap,uv));
@@ -85,7 +120,14 @@ half3 OceanLow(V i){
  InputData input=(InputData)0;input.positionWS=i.w;input.normalWS=n;input.viewDirectionWS=GetWorldSpaceNormalizeViewDir(i.w);input.shadowCoord=TransformWorldToShadowCoord(i.w);input.bakedGI=max(half3(.075,.11,.13),SampleSH(n));input.normalizedScreenSpaceUV=GetNormalizedScreenSpaceUV(i.p);input.shadowMask=half4(1,1,1,1);
  half3 c=UniversalFragmentPBR(input,s).rgb;
  Light sun=GetMainLight(input.shadowCoord);
- if(abs(_Mode-4)<.1)c+=albedo*sun.color*.22*pow(saturate(dot(-n,sun.direction)),.7);
+ if(abs(_Mode-4)<.1 && _ShowcaseClay<.5 && (_BaseColor.g>_BaseColor.r*1.12 || albedo.g>albedo.r*1.18))
+  c=OptionCHillsideFoliage(c,i.w,geom,lerp(.66h,1,sun.shadowAttenuation),saturate(max(albedo.r,albedo.g)*2.3),sun);
+ if(abs(_Mode-4)<.1){
+  float back=saturate(dot(-n,sun.direction));
+  float rimLeaf=pow(1.0-saturate(dot(n,input.viewDirectionWS)),2.3)*saturate(sun.direction.y+.3);
+  c=max(c,albedo*half3(.26,.36,.46));
+  c+=albedo*sun.color*(.36*pow(back,.64)+.24*rimLeaf);
+ }
  float depth=-.22-i.w.y;
  if(depth>.12&&depth<12&&geom.y>.15){float2 cuv=i.w.xz*.11+.04*float2(sin(i.w.z*.6+_Time.y*.3),cos(i.w.x*.5-_Time.y*.23));float ca=SAMPLE_TEXTURE2D(_CausticMap,sampler_CausticMap,cuv+float2(_Time.y*.002,0)).r;c+=half3(.20,.29,.27)*ca*exp(-depth*.19)*saturate(geom.y)*sun.shadowAttenuation;}
  // Modest tissue-colour compensation for the preserved water's strong red absorption.

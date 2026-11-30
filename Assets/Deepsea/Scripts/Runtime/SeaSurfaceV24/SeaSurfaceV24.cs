@@ -15,9 +15,9 @@ namespace Deepsea {
   public float Clock {get;private set;}
   SeaLifeRuntime game;SeaLifeNavigationV23 navigation;MeshRenderer water;Material legacy,rolling;
   UniversalRenderPipelineAsset originalPipeline,fastPipeline,msaa2Pipeline;UniversalRendererData rendererData;bool[] originalFeatures;
-  bool ready,manual,showFPS=true;float displayTimer;int displayFrames;string fpsText="";GUIStyle fpsStyle;
+  bool ready,manual,showFPS;float displayTimer;int displayFrames;string fpsText="";GUIStyle fpsStyle;
   RenderTexture fourK;SeaFrameDescriptorV24 descriptorFeature;bool checking;readonly List<string> errors=new List<string>(),warnings=new List<string>();
-  void Awake(){Active=this;checking=Environment.GetCommandLineArgs().Contains("-ocean-check");if(checking)Application.logMessageReceived+=Log;}
+  void Awake(){Active=this;checking=Environment.GetCommandLineArgs().Contains("-ocean-check");showFPS=checking;if(checking)Application.logMessageReceived+=Log;}
   IEnumerator Start(){
    game=GetComponent<SeaLifeRuntime>();navigation=GetComponent<SeaLifeNavigationV23>();while(!game.Ready||!navigation.NavigationReady)yield return null;
    water=game.world.Find("ShowcaseWater").GetComponent<MeshRenderer>();legacy=new Material(Resources.Load<Material>("SeaLifeNavigationV23/Water"));rolling=new Material(Resources.Load<Material>("SeaSurfaceV24/Water"));
@@ -40,9 +40,9 @@ namespace Deepsea {
   void Update(){if(!ready)return;if(!game.Paused&&!manual)Clock+=Time.deltaTime;Shader.SetGlobalFloat("_OceanV24Time",Clock);
    if(!checking&&SeaWaterArtUpgradeV26.Active==null&&Input.GetKeyDown(KeyCode.F7)){SetMode(!Rolling,true);game.Notify(Rolling?"v24滚动海面与浅水层次。F7对照v23。":"v23透明水面对照。F7返回v24。");}
    if(Input.GetKeyDown(KeyCode.F9))showFPS=!showFPS;
-   displayTimer+=Time.unscaledDeltaTime;displayFrames++;if(displayTimer>.5f){fpsText="FPS "+(displayFrames/displayTimer).ToString("F0");displayTimer=0;displayFrames=0;}
+   if(showFPS){displayTimer+=Time.unscaledDeltaTime;displayFrames++;if(displayTimer>.5f){fpsText="FPS "+(displayFrames/displayTimer).ToString("F0");displayTimer=0;displayFrames=0;}}
   }
-  void OnGUI(){if(fourK!=null&&Event.current.type==EventType.Repaint)GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),fourK,ScaleMode.ScaleToFit,false);if(!ready||!showFPS)return;if(fpsStyle==null)fpsStyle=new GUIStyle(GUI.skin.label){fontSize=16,alignment=TextAnchor.MiddleRight,normal={textColor=Color.white}};GUI.Label(new Rect(Screen.width-125,Screen.height-30,110,25),fpsText,fpsStyle);}
+  void OnGUI(){if(fourK==null&&(!ready||!showFPS))return;if(fourK!=null&&Event.current.type==EventType.Repaint)GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),fourK,ScaleMode.ScaleToFit,false);if(!ready||!showFPS)return;if(fpsStyle==null)fpsStyle=new GUIStyle(GUI.skin.label){fontSize=16,alignment=TextAnchor.MiddleRight,normal={textColor=Color.white}};GUI.Label(new Rect(Screen.width-125,Screen.height-30,110,25),fpsText,fpsStyle);}
   void Log(string s,string stack,LogType type){if(type==LogType.Error||type==LogType.Exception||type==LogType.Assert)errors.Add(s);else if(type==LogType.Warning)warnings.Add(s);}
   void RestoreFeatures(){if(rendererData!=null)for(int i=0;i<originalFeatures.Length;i++)rendererData.rendererFeatures[i].SetActive(originalFeatures[i]);if(descriptorFeature!=null)descriptorFeature.SetActive(true);}
   void OnDestroy(){if(checking)Application.logMessageReceived-=Log;if(Active==this)Active=null;DisposeDepthBudget();SetAmbientBudget(false);RestoreFeatures();if(descriptorFeature!=null&&rendererData!=null){rendererData.rendererFeatures.Remove(descriptorFeature);rendererData.SetDirty();Destroy(descriptorFeature);}if(game!=null&&game.view!=null)game.view.targetTexture=null;if(fourK!=null){fourK.Release();Destroy(fourK);}if(legacy!=null)Destroy(legacy);if(rolling!=null)Destroy(rolling);}

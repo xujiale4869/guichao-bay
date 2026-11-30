@@ -18,7 +18,7 @@ namespace Deepsea {
   public Vector3 tideCenter=new Vector3(-7.8f,.32f,6.8f),cratePoint=new Vector3(8.5f,-1.3f,9.5f);
   public string Notice="",Hint="";public float NoticeTime;public int SelectedTool,SelectedTank,Panel;public bool CloseView,BuildMode;
   public Vector3 ActivePosition{get{return OnFoot?walker.position:boat.position;}}
-  public int CarryCount{get{return save.fish.Count(f=>f.tank<0);}}
+  public int CarryCount{get{int count=0;foreach(var f in save.fish)if(f.tank<0)count++;return count;}}
   public float Speed{get{return body==null?0:body.velocity.magnitude;}}
   public bool Busy{get{return fishingStage>0||salvageStage>0||(GameplayV34!=null&&GameplayV34.Towing);}}
   public bool UiBlocking{get{return Panel!=0||Paused||WorkshopOpenV34||SeaBayExpansionAndBuildSpaceV28.CapturesInput;}}

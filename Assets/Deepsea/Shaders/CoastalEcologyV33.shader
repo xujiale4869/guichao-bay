@@ -16,12 +16,14 @@ Shader "Deepsea/CoastalEcologyV33"
         HLSLINCLUDE
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+        #include "SeaSurfaceV24/OptionCHillside.hlsl"
         TEXTURE2D(_BaseMap);
         SAMPLER(sampler_BaseMap);
         CBUFFER_START(UnityPerMaterial)
             half4 _BaseColor;
             float _LeafAtlas, _Cutoff, _Wind, _Ember;
         CBUFFER_END
+        float _CoastV40Presentation;
         struct Attributes
         {
             float4 positionOS : POSITION;
@@ -87,7 +89,7 @@ Shader "Deepsea/CoastalEcologyV33"
                 {
                     half value = max(atlas.r,max(atlas.g,atlas.b));
                     half vertexValue = max(leaf.r,max(leaf.g,leaf.b));
-                    leaf = (.25+.75*value)*(.64+.36*vertexValue);
+                    leaf = (.48+.52*value)*(.76+.24*vertexValue);
                 }
                 half3 color = leaf*_BaseColor.rgb;
                 if (_Ember > .5)
@@ -95,22 +97,73 @@ Shader "Deepsea/CoastalEcologyV33"
                     half flicker = .92+.13*sin(_Time.y*13+i.world.x*4);
                     return half4(MixFog(color*flicker*1.7,i.fog),1);
                 }
-                half3 n = normalize(i.normalWS * IS_FRONT_VFACE(front,1,-1));
-                #if defined(_MAIN_LIGHT_SHADOWS_SCREEN)
-                    float4 shadowCoord = ComputeScreenPos(TransformWorldToHClip(i.world));
-                #else
-                    float4 shadowCoord = TransformWorldToShadowCoord(i.world);
-                #endif
-                Light sun = GetMainLight(shadowCoord);
+                if (_LeafAtlas <= .5 && color.g > max(color.r, color.b) * 1.16)
+                {
+                    half lum = dot(color, half3(.299, .587, .114));
+                    color = lerp(color, half3(.115, .415, .076) * clamp(lum * 3.1, .68, 1.25), .78);
+                }
+                bool atlasLeaf = _LeafAtlas > .5;
+                half3 n = (atlasLeaf && _CoastV40Presentation > .5)
+                    ? normalize(i.normalWS)
+                    : normalize(i.normalWS * IS_FRONT_VFACE(front,1,-1));
+                float3 cameraOffset = _WorldSpaceCameraPos - i.world;
+                float cameraDistanceSq = dot(cameraOffset, cameraOffset);
+                Light sun = GetMainLight();
+                [branch] if (!atlasLeaf || cameraDistanceSq < 58*58)
+                {
+                    #if defined(_MAIN_LIGHT_SHADOWS_SCREEN)
+                        float4 shadowCoord = ComputeScreenPos(TransformWorldToHClip(i.world));
+                    #else
+                        float4 shadowCoord = TransformWorldToShadowCoord(i.world);
+                    #endif
+                    Light shadowedSun = GetMainLight(shadowCoord);
+                    half shadowWeight = atlasLeaf ? 1-smoothstep(48*48,58*58,cameraDistanceSq) : 1;
+                    sun.shadowAttenuation = lerp(1,shadowedSun.shadowAttenuation,shadowWeight);
+                }
                 half wrap = saturate(dot(n,sun.direction)*.62+.38);
+                [branch] if (atlasLeaf)
+                {
+                    half skyDome = saturate(n.y*.54+.46);
+                    half sunSide = wrap*lerp(.44,1.0,sun.shadowAttenuation);
+                    half crownGrad = saturate(skyDome*.56 + sunSide*.44);
+                    half cluster = .5+.5*sin(i.world.x*.85 + cos(i.world.z*.78)*1.4 + i.world.y*.58);
+                    half crownLift = saturate(crownGrad*.91 + cluster*.09);
+
+                    bool isSummerBroadleaf = _BaseColor.g > _BaseColor.r * 1.12;
+                    if (isSummerBroadleaf)
+                    {
+                        half3 coolForestTeal = color*half3(.47,.60,.80) + half3(.012,.031,.045);
+                        half3 warmSummerCrown = lerp(color*half3(1.14,1.04,.82), half3(.48,.65,.25), .20*sunSide);
+                        color = lerp(coolForestTeal, warmSummerCrown, smoothstep(.20,.88,crownLift));
+                    }
+                    else
+                    {
+                        half3 coolUnder = color*half3(.72,.48,.70) + half3(.030,.024,.033);
+                        half3 warmCrown = lerp(color*half3(1.15,.92,.76), half3(.95,.38,.20), .19*sunSide);
+                        color = lerp(coolUnder, warmCrown, smoothstep(.12,.88,crownLift));
+                    }
+
+                    half3 viewDir = normalize(cameraOffset + float3(0,.0001,0));
+                    half backSun = pow(saturate(dot(viewDir, -normalize(sun.direction + float3(0,.28,0)))), 2.1);
+                    half3 minAmb = isSummerBroadleaf ? half3(.25,.33,.34) : half3(.36,.40,.45);
+                    half3 ambient = max(minAmb, SampleSH(n));
+                    half3 leafLight = ambient + sun.color*(.64*wrap*lerp(.36,1.0,sun.shadowAttenuation)+.08);
+                    color = color*leafLight*lerp(.80,1.05,i.color.a) + color*sun.color*(backSun*.22*i.color.a*crownGrad);
+                    if (isSummerBroadleaf)
+                        color = OptionCHillsideFoliage(color,i.world,n,lerp(.65h,1,sun.shadowAttenuation),leaf.r,sun);
+                    return half4(MixFog(color,i.fog),1);
+                }
                 half3 light = max(half3(.35,.38,.32),SampleSH(n)) +
                     sun.color * (.56*wrap*sun.shadowAttenuation+.10);
                 #ifdef _ADDITIONAL_LIGHTS
-                uint lightCount = GetAdditionalLightsCount();
-                for (uint index = 0; index < lightCount; index++)
+                [branch] if (cameraDistanceSq < 36*36)
                 {
-                    Light local = GetAdditionalLight(index,i.world);
-                    light += local.color*local.distanceAttenuation*saturate(dot(n,local.direction))*.46;
+                    uint lightCount = GetAdditionalLightsCount();
+                    for (uint index = 0; index < lightCount; index++)
+                    {
+                        Light local = GetAdditionalLight(index,i.world);
+                        light += local.color*local.distanceAttenuation*saturate(dot(n,local.direction))*.46;
+                    }
                 }
                 #endif
                 color *= light*lerp(.73,1.0,i.color.a);

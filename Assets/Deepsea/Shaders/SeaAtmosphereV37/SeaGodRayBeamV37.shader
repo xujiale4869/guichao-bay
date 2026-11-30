@@ -49,14 +49,28 @@ Shader "Deepsea/SeaGodRayBeamV37"
             {
                 // v38 精修：加入双频树冠投影遮罩 (Canopy Dappled Mask)，打破平行奶白雾带的规律性，
                 // 并在靠近低处木梯与浅色崖壁时自动收束为清透暖金光丝，绝不冲淡背景对比度！
+                float lengthFade = smoothstep(0.0, 0.42, i.uv.y) * (1.0 - smoothstep(0.26, 1.0, i.uv.y));
+                float air = smoothstep(0.15, 2.35, i.world.y);
+                float absX = abs(i.uv.x * 2.0 - 1.0);
+                [branch] if (absX > 0.76 || lengthFade * air < 0.025)
+                    return half4(0.0, 0.0, 0.0, 0.0);
+
                 float t = _Time.y * 0.16;
                 float warp = (SmoothNoise(float2(i.uv.y * 2.5 - t, i.uv.x * 2.1 + 1.9)) - 0.5) * 0.24;
-                float uWarped = saturate(i.uv.x + warp * (1.0 - abs(i.uv.x * 2.0 - 1.0)));
+                float uWarped = saturate(i.uv.x + warp * (1.0 - absX));
 
                 float crossSection = saturate(1.0 - abs(uWarped * 2.0 - 1.0));
-                float radial = pow(crossSection, 4.2);
+                float radial = crossSection * crossSection * crossSection * crossSection;
+                [branch] if (radial * lengthFade * air * i.color.a < 0.012)
+                    return half4(0.0, 0.0, 0.0, 0.0);
 
-                float lengthFade = smoothstep(0.0, 0.42, i.uv.y) * (1.0 - smoothstep(0.26, 1.0, i.uv.y));
+                float rawDepth = SampleSceneDepth(GetNormalizedScreenSpaceUV(i.positionCS));
+                float eye = unity_OrthoParams.w > 0.5 ? -TransformWorldToView(i.world).z : i.positionCS.w;
+                float softDist = max(2.8, _SoftDepth);
+                float depthFade = saturate((LinearEyeDepth(rawDepth, _ZBufferParams) - eye) / softDist);
+                [branch] if (depthFade <= 0.002)
+                    return half4(0.0, 0.0, 0.0, 0.0);
+                depthFade = depthFade * depthFade * (3.0 - 2.0 * depthFade);
 
                 // 模拟树叶间隙漏光的不规则斑驳光束，消除“整块奶白带子”
                 float canopyGap1 = SmoothNoise(float2(uWarped * 5.8 + i.world.z * 0.35, i.uv.y * 1.8 - t * 0.6));
@@ -67,15 +81,6 @@ Shader "Deepsea/SeaGodRayBeamV37"
                 float2 cell = floor(particles);
                 float seed = frac(sin(dot(cell, float2(12.9898, 78.233))) * 43758.5453);
                 float motes = (1.0 - smoothstep(0.03, 0.16, length(frac(particles) - 0.5))) * step(0.91, seed);
-
-                float rawDepth = SampleSceneDepth(GetNormalizedScreenSpaceUV(i.positionCS));
-                float eye = -TransformWorldToView(i.world).z;
-                float softDist = max(2.8, _SoftDepth);
-                float depthFade = saturate((LinearEyeDepth(rawDepth, _ZBufferParams) - eye) / softDist);
-                depthFade = depthFade * depthFade * (3.0 - 2.0 * depthFade);
-
-                // 在贴近地面/木梯 (y < 2.2m) 处柔和收敛浓度，保持木梯与海岸建筑 100% 锐利通透
-                float air = smoothstep(0.15, 2.35, i.world.y);
 
                 // 保持材质 _RayColor.a = 0.24 通过校验，将屏幕合成系数调至清透暖金区间 (0.28)
                 float finalAlpha = _RayColor.a * 0.28 * radial * lengthFade * (0.35 + 0.65 * dappledShaft + motes * 0.32) * depthFade * air * i.color.a * _ShaftWeight;
