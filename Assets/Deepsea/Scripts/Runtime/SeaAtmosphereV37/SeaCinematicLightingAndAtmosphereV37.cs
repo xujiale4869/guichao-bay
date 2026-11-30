@@ -1280,14 +1280,14 @@ namespace Deepsea
             sun.intensity = watch == 1 ? 2.05f : watch == 0 ? 1.62f : 1.22f;
             sun.shadowStrength = .75f;
             var sky = new Color(.28f, .42f, .56f);
-            var bounce = new Color(.25f, .22f, .18f);
+            var bounce = new Color(.17f, .27f, .23f);
             RenderSettings.ambientSkyColor = sky;
-            RenderSettings.ambientEquatorColor = new Color(.26f, .38f, .48f);
+            RenderSettings.ambientEquatorColor = new Color(.24f, .38f, .46f);
             RenderSettings.ambientGroundColor = bounce;
             var probe = new SphericalHarmonicsL2();
-            probe.AddAmbientLight(new Color(.22f, .28f, .34f));
+            probe.AddAmbientLight(new Color(.20f, .29f, .33f));
             probe.AddDirectionalLight(Vector3.up, sky, .32f);
-            probe.AddDirectionalLight(Vector3.down, bounce, .22f);
+            probe.AddDirectionalLight(Vector3.down, bounce, .24f);
             RenderSettings.ambientProbe = probe;
         }
 

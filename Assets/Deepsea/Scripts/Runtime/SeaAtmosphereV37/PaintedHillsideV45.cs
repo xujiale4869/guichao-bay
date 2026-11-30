@@ -77,7 +77,8 @@ namespace Deepsea
             float clustered = Mathf.Max(Mathf.Max(ridges.x, ridges.y) * .84f,
                 BiomeRamp(.32f, .63f, forest) * (1f - BiomeRamp(.73f, .89f, forest)) * .67f);
             float gaps = Mathf.PerlinNoise(point.x * .36f + 37f, point.z * .32f + 54f);
-            return Mathf.Lerp(1, clustered * Mathf.Lerp(.64f, 1.15f, gaps), weight) > .37f;
+            float kept = Mathf.Max(clustered, .32f) * Mathf.Lerp(.80f, 1.15f, gaps);
+            return Mathf.Lerp(1f, kept, weight) > .24f;
         }
 
         void BuildPaintedHillsideMapV45(List<Vector3> trees)

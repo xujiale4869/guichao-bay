@@ -1,25 +1,30 @@
-# 归潮湾 v45 · 草海羽化与近岸水面恢复
+# 归潮湾 v45.1 · 草边羽化与冷青绿环境反光
 
-Windows 构建入口为 `Builds/SeaAtmosphereV37/Guichao-SeaAtmosphereV37.exe`。本地构建后，保留可执行文件及同目录的数据和运行库。
+Windows 包位于 `Builds/SeaAtmosphereV37/Guichao-SeaAtmosphereV37.exe`。桌面「深海灯塔—V45.1手绘草坡」使用 `-v45-painted-hillside` 和 1920×1080 窗口参数，开启手绘山坡、树冠和本轮草簇修复。桌面「最新版」沿用默认壳层草。
 
-- 草海保持多层壳层。草坡采用受光、主调、根部三阶翠绿，木屋、灯塔和栈桥周边逐渐压低草高与密度，开阔花坡保留暖金野花。
-- 近岸恢复早期 v44.4 的折射变化和浅水焦散，以及清晰的海草、珊瑚和礁盘层次。展示画面保留当前草海和岸线。
+本轮以 main 提交 `1a06950` 为基线，修改三个运行时文件。草簇边缘覆盖门槛从 142 降至 32，边缘草高、宽度随覆盖率收缩，底座裁剪门槛从 13 调至 20。山坡凹谷的草簇保留率提高，环境地面反光改为冷青绿。实施时将附件中浮点增长插值误写的 Vector3.Lerp 修正为 Mathf.Lerp。
 
-## Windows 1080p 实机验收
+草簇门槛和山坡保留率作用于手绘山坡模式。底座裁剪和环境反光也影响默认壳层草。灯塔和礁石附近仍有可见的平滑绿色过渡，四处边缘的美术效果需要继续实机评估。
 
-本次在原生 1920×1080 下通过全部 318 项检查。下表帧率为各场景平均值，P95 为帧时间。
+## 原生 1080p Windows 验收
 
-| 场景 | 平均 FPS | P95 帧时间 |
+两种模式均通过 318/318 项检查，包含原有岸线接缝检查。默认 Burst 开启，测试使用 Windows 最佳性能，测试后恢复原电源模式。以下为各轮平均 FPS 和 P95 帧时间。
+
+| 模式与场景 | 平均 FPS | P95 帧时间 |
 | --- | ---: | ---: |
-| 外海全景航行 | 97.56 | 13.96 ms |
-| 海湾营造俯瞰 | 99.24 | 13.50 ms |
-| 内湾动态航行（480 帧） | 92.91 | 14.75 ms |
+| 默认壳层草 · 常规航行 | 97.31 | 13.43 ms |
+| 默认壳层草 · 规划 | 98.28 | 13.07 ms |
+| 默认壳层草 · 动态航行 | 97.46 | 12.73 ms |
+| 手绘山坡 · 常规航行 | 99.20 | 12.95 ms |
+| 手绘山坡 · 规划 | 99.34 | 13.99 ms |
+| 手绘山坡 · 动态航行 | 95.14 | 13.41 ms |
 
-[全量验收报告](result.json) · [动态航行数据](sailing-v45.json) · [大气光学数据](atmosphere-result.json)
+默认模式第一次测试的常规航行为 89.46 FPS，规划为 101.58 FPS，动态航行为 96.26 FPS。该记录一并保留，供评估运行波动。
 
-## 实机截图
+[手绘山坡报告](result.json) · [手绘动态航行](sailing-v45.json) · [默认模式复测报告](v451-shell-result.json) · [默认动态航行](v451-shell-sailing.json) · [默认首次测试](v451-shell-first.json) · [大气光学数据](atmosphere-result.json)
 
-![海岸航行全景](preview.jpg)
+## 手绘山坡实机截图
 
-- [海湾营造俯瞰](26-v45-island-planning.jpg) · [海岸航行全景](27-v45-coast-panorama.jpg) · [水面恢复同机位对比](28-v45-water-restore-comparison.jpg)
-- [渔村全景](24-v45-village-panorama.jpg) · [酒馆与庭院草地](25-v45-courtyard-maple.jpg) · [灯塔草海](17-v44-velvet-grass-wave.jpg) · [晴空花坡](18-v441-golden-meadow.jpg)
+![海岸全景](preview.jpg)
+
+[规划俯瞰](26-v45-island-planning.jpg) · [海岸全景](27-v45-coast-panorama.jpg) · [灯塔草边近景](17-v44-velvet-grass-wave.jpg) · [花坡](18-v441-golden-meadow.jpg) · [庭院](25-v45-courtyard-maple.jpg)

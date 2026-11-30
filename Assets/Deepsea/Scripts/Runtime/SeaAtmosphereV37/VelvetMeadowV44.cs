@@ -541,7 +541,7 @@ namespace Deepsea
                     if (sNW.biome.r < minR) minR = sNW.biome.r;
                     if (sNE.biome.r < minR) minR = sNE.biome.r;
                     if (sSE.biome.r < minR) minR = sSE.biome.r;
-                    float minCovByte = minR == 0 ? 142f : 22f;
+                    float minCovByte = minR == 0 ? 32f : 22f;
 
                     float clumpWave = 0.94f + 0.20f * Mathf.Sin(quad.cellX * 0.36f + Mathf.Cos(quad.cellZ * 0.32f) * 1.6f);
 
@@ -562,7 +562,7 @@ namespace Deepsea
                         Vector3 root = Vector3.Lerp(Vector3.Lerp(sSW.root, sSE.root, u), Vector3.Lerp(sNW.root, sNE.root, u), v);
                         Vector3 norm = Vector3.Lerp(Vector3.Lerp(sSW.normal, sSE.normal, u), Vector3.Lerp(sNW.normal, sNE.normal, u), v).normalized;
                         float growth = Mathf.Lerp(Mathf.Lerp(sSW.growth, sSE.growth, u), Mathf.Lerp(sNW.growth, sNE.growth, u), v);
-                        if (minR == 0) growth *= Mathf.Lerp(0.45f, 1f, Mathf.InverseLerp(142f, 225f, covByte));
+                        if (minR == 0) growth *= Mathf.Lerp(0.36f, 1f, Mathf.InverseLerp(32f, 165f, covByte));
 
                         float goldByte = Mathf.Lerp(Mathf.Lerp(sSW.biome.g, sSE.biome.g, u), Mathf.Lerp(sNW.biome.g, sNE.biome.g, u), v);
                         float forestByte = Mathf.Lerp(Mathf.Lerp(sSW.biome.b, sSE.biome.b, u), Mathf.Lerp(sNW.biome.b, sNE.biome.b, u), v);
@@ -572,8 +572,9 @@ namespace Deepsea
                         float seed = HashUnit(h2, 16);
                         float tuft = clumpWave * Mathf.Lerp(0.88f, 1.18f, seed);
                         float outerLenBoost = widthMultiplier > 1.5f ? 1.14f : 1.0f;
-                        float bladeLen = Mathf.Clamp((0.38f + 0.16f * seed) * growth * tuft * outerLenBoost, 0.18f, 0.64f);
-                        float halfWidth = (0.24f + 0.07f * HashUnit(h1, 8)) * widthMultiplier * Mathf.Lerp(0.88f, 1.06f, growth);
+                        float bladeLen = Mathf.Clamp((0.38f + 0.16f * seed) * growth * tuft * outerLenBoost, 0.14f, 0.64f);
+                        float edgeWidthScale = minR == 0 ? Mathf.Lerp(0.76f, 1f, Mathf.InverseLerp(32f, 140f, covByte)) : 1f;
+                        float halfWidth = (0.24f + 0.07f * HashUnit(h1, 8)) * widthMultiplier * edgeWidthScale * Mathf.Lerp(0.88f, 1.06f, growth);
 
                         int v0 = positions.Count;
                         if (bladesPerQuad <= 2)
@@ -649,7 +650,7 @@ namespace Deepsea
             for (int i = 0; i < margins.Length; i++)
             {
                 var p = positions[i];
-                float limit = 13f + 4f * Mathf.Sin(p.x * 1.31f + p.z * .84f);
+                float limit = 20f + 4f * Mathf.Sin(p.x * 1.31f + p.z * .84f);
                 margins[i] = colors[i].r - limit;
             }
             var edges = new Dictionary<(int, int), int>();
